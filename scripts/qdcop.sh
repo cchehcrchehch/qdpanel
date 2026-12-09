@@ -30,7 +30,7 @@
 
 set -eu
 
-QDP_VERSION="1.3.2"
+QDP_VERSION="1.3.3"
 REPO_SLUG="cchehcrchehch/qdpanel"
 GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
@@ -202,14 +202,23 @@ install_base_tools() {
 
 # ---------- 安装面板 ----------
 find_payload() {
+    if [ -n "$QDP_PAYLOAD" ]; then
+        if [ -f "$QDP_PAYLOAD" ] && [ -r "$QDP_PAYLOAD" ] && [ -s "$QDP_PAYLOAD" ]; then
+            printf '%s' "$QDP_PAYLOAD"
+            return 0
+        fi
+        warn "QDP_PAYLOAD 指定的文件不可用：$QDP_PAYLOAD"
+    fi
     for f in "$SCRIPT_DIR/qdpanel-full.tar.gz" "$SCRIPT_DIR/qdpanel-server" "$SCRIPT_DIR/../qdpanel-full.tar.gz"; do
-        [ -e "$f" ] && printf '%s' "$f" && return 0
+        [ -f "$f" ] && [ -r "$f" ] && [ -s "$f" ] && printf '%s' "$f" && return 0
     done
     return 1
 }
 
 verify_payload() {
     f="$1"
+    [ -f "$f" ] || return 1
+    [ -r "$f" ] || return 1
     [ -s "$f" ] || return 1
     size=$(wc -c < "$f" 2>/dev/null | tr -d ' ')
     [ -n "$size" ] || return 1
@@ -270,7 +279,10 @@ install_panel() {
 
     case "$payload" in
         *.tar.gz)
-            verify_payload "$payload" || die "安装包校验失败：文件不完整，请重新下载（$(du -h "$payload" 2>/dev/null | awk '{print $1}')）"
+            if ! verify_payload "$payload"; then
+                sz=$(wc -c < "$payload" 2>/dev/null | tr -d ' ')
+                die "安装包校验失败：$payload（${sz:-0} 字节），请执行 rm -f '$payload' 后重试，或用 QDP_MIRROR 指定下载地址"
+            fi
             log "解压安装包"
             tmpd=$(mktemp -d 2>/dev/null || echo "/tmp/qdp.$$")
             mkdir -p "$tmpd"
@@ -967,10 +979,23 @@ service_menu() {
 
 do_uninstall() {
     require_root
+    if [ ! -d "$INSTALL_DIR" ] && [ ! -f "$BIN" ]; then
+        warn "未检测到已安装的 QdPanel（$INSTALL_DIR 不存在）"
+        return 0
+    fi
+    printf '\n  将删除 QdPanel 服务与程序文件：%s\n' "$INSTALL_DIR"
+    ask_yn "确认卸载 QdPanel？" "n" || { log "已取消卸载"; return 0; }
+    keep_data=0
+    ask_yn "保留数据目录（$DATA_DIR，含账户、配置与监控历史）？" "y" && keep_data=1
+
     service_stop
     if [ -d /run/systemd/system ]; then
         systemctl disable "$SERVICE_NAME" >/dev/null 2>&1 || true
         rm -f "/etc/systemd/system/$SERVICE_NAME.service"
+        if [ -f "/etc/systemd/system/${SERVICE_NAME}-user.service" ]; then
+            systemctl disable "${SERVICE_NAME}-user" >/dev/null 2>&1 || true
+            rm -f "/etc/systemd/system/${SERVICE_NAME}-user.service"
+        fi
         systemctl daemon-reload >/dev/null 2>&1 || true
     fi
     if [ -f "/etc/init.d/$SERVICE_NAME" ]; then
@@ -978,8 +1003,13 @@ do_uninstall() {
         rm -f "/etc/init.d/$SERVICE_NAME"
     fi
     rm -f /usr/local/bin/qd
-    rm -rf "$INSTALL_DIR"
-    ok "已卸载 QdPanel（含数据目录）"
+    if [ "$keep_data" = "1" ]; then
+        find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name data -exec rm -rf {} + 2>/dev/null || true
+        ok "已卸载 QdPanel，数据保留在 $DATA_DIR"
+    else
+        rm -rf "$INSTALL_DIR"
+        ok "已卸载 QdPanel（含数据目录）"
+    fi
 }
 
 main_menu() {
@@ -994,6 +1024,7 @@ main_menu() {
         printf '  3.    安装 QdPanel 管理面板\n'
         printf '  4.    用脚本管理服务器\n'
         printf '  5.    生成本机接入凭据\n'
+        printf '  6.    卸载 QdPanel 面板\n'
         printf '%s----------------------------------------%s\n' "$c_info" "$c_off"
         printf '  0.0   更新脚本\n'
         printf '  0.    退出脚本\n'
@@ -1005,6 +1036,7 @@ main_menu() {
             3) menu_install ;;
             4) menu_manage ;;
             5) gen_cluster_credential ;;
+            6) do_uninstall ;;
             0.0) self_update ;;
             0|"") log "退出脚本"; break ;;
             *) warn "无效选项：$choice" ;;
