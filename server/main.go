@@ -19,6 +19,8 @@ import (
 	"qdpanel/internal/sysinfo"
 )
 
+const defaultAdminPassword = "password"
+
 func main() {
 	resetPassword := flag.String("reset-password", "", "重置指定管理员密码后退出（首次安装可用）")
 
@@ -86,7 +88,7 @@ func seed(store *kvstore.Store, resetPassword string) {
 			return nil
 		}
 		if len(s.Users) == 0 {
-			generated = auth.RandomToken(9)
+			generated = defaultAdminPassword
 			s.Users["admin"] = &kvstore.User{
 				Username: "admin", Password: auth.HashPassword(generated),
 				Role: "admin", CreatedAt: time.Now().Unix(),
@@ -103,8 +105,7 @@ func seed(store *kvstore.Store, resetPassword string) {
 	}
 	if generated != "" {
 		log.Printf("首次启动，已创建默认管理员 admin，初始密码: %s（请登录后立即修改）", generated)
-	}
-}
+	}}
 
 func securityEntry(store *kvstore.Store) string {
 	var entry string

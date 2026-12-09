@@ -82,10 +82,10 @@ curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/
 
 安装向导会依次完成：检查 root → 更新软件包索引 → 安装基础工具 → 安装面板并配置服务托管（systemd / OpenRC / nohup）→ 启动并健康检查 → 展示面板信息 → 可选安装常用工具 → 可选登记到数据中心群组。
 
-初始管理员为 `admin`，密码在首次启动时随机生成并打印到安装日志：
+初始账户为 `admin` / `password`，首次登录后请立即在「设置 → 账户」修改密码：
 
 ```sh
-grep '初始密码' /opt/qdpanel/qdpanel.log
+qd reset-password <新密码>   # 忘记密码时可在服务器上重置
 ```
 
 ### 离线安装
@@ -187,7 +187,7 @@ go run . -addr 127.0.0.1:8090 -data /tmp/qdpanel-data
 ## 安全说明
 
 - 面板需以 root 运行（管理容器、防火墙、服务等），请仅部署在受控网络中
-- 首次启动生成随机管理员密码，登录后请立即修改
+- 默认账户为 `admin` / `password`，首次登录后必须立即修改密码，否则等同于无口令暴露
 - **安全入口**：设置后所有未带前缀的请求返回 404，可显著降低扫描与暴力破解风险
 - 登录连续 5 次失败锁定 5 分钟；JWT 有效期 7 天
 - 密码使用 PBKDF2-HMAC-SHA256（12 万次迭代）存储

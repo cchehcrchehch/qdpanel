@@ -22,7 +22,7 @@
 
 set -eu
 
-QDP_VERSION="1.0.0"
+QDP_VERSION="1.0.1"
 REPO_SLUG="cchehcrchehch/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
 RELEASE_URL="https://github.com/$REPO_SLUG/releases/latest/download/qdpanel-full.tar.gz"
@@ -544,7 +544,7 @@ do_install() {
     printf '\n'
     ok "安装完成"
     printf '  面板地址  %s\n' "$url"
-    printf '  初始账户  admin（密码见 %s 首行日志）\n' "$LOG_FILE"
+    printf '  初始账户  admin / password（请登录后立即修改）\n'
     printf '  下一步    登录后到「设置 → 安全入口」自定义访问路径\n'
     printf '  管理命令  qd status | qd info | qd tools | qd node | qd update\n'
     if [ ! -f "$DATA_DIR/state.json" ]; then

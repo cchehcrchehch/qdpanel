@@ -60,7 +60,7 @@
           </el-button>
         </el-form>
         <div class="tips">
-          <span>首次安装的密码在服务端启动日志中输出</span>
+          <span>首次安装默认账户 admin / password，登录后请立即修改</span>
         </div>
       </div>
     </div>
