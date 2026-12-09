@@ -35,6 +35,7 @@ func main() {
 	detector := caps
 	appMgr := appstore.NewManager()
 	handler := api.New(store, cfg, detector, sysinfo.New(), appMgr)
+	handler.StartDDNSScheduler(10 * time.Minute)
 
 	server := &http.Server{
 		Addr:              cfg.Addr,
@@ -69,7 +70,7 @@ func seed(store *kvstore.Store, resetPassword string) {
 		}
 		if s.Settings.PanelTitle == "" {
 			s.Settings.PanelTitle = "QdPanel"
-			s.Settings.Theme = "dark"
+			s.Settings.Theme = "light"
 			s.Settings.Language = "zh-CN"
 			s.Settings.MonitorDays = 7
 			s.Settings.SSHPort = 22

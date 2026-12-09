@@ -15,7 +15,7 @@ export function applyThemeToDOM(theme: ThemeMode) {
 
 export function initialTheme(): ThemeMode {
   const saved = localStorage.getItem(THEME_KEY)
-  return saved === 'light' ? 'light' : 'dark'
+  return saved === 'dark' ? 'dark' : 'light'
 }
 
 export const useAppStore = defineStore('app', {

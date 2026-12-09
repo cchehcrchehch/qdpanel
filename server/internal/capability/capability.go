@@ -222,6 +222,10 @@ func nginxVersion() string {
 }
 
 func kvmSupport() (bool, string) {
+	// 预览模式：无硬件虚拟化时也渲染虚拟机界面，仅用于查看 UI，不能实际创建
+	if os.Getenv("QDP_DEMO_KVM") == "1" {
+		return true, ""
+	}
 	if _, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0); err != nil {
 		return false, "当前平台未提供 /dev/kvm，不支持硬件虚拟化"
 	}

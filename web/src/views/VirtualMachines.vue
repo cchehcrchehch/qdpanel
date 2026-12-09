@@ -47,15 +47,35 @@
         </div>
       </div>
 
+      <div class="qd-card nested-card">
+        <div class="nested-row">
+          <div>
+            <div class="nested-title">
+              <strong>嵌套虚拟化</strong>
+              <span class="qd-pill" :class="nestedState.enabled ? 'ok' : 'off'">
+                {{ nestedState.supported ? (nestedState.enabled ? '已开启' : '已关闭') : '不可用' }}
+              </span>
+            </div>
+            <div class="qd-dim nested-desc">
+              {{ nestedState.supported ? '允许在虚拟机内部再运行 KVM，修改后需重启虚拟机生效' : (nestedState.reason || '当前平台不支持') }}
+            </div>
+          </div>
+          <el-switch
+            v-model="nestedEnabled"
+            :disabled="!nestedState.supported"
+            :loading="nestedSaving"
+            @change="toggleNested"
+          />
+        </div>
+      </div>
+
       <div class="qd-card">
         <div class="qd-card-title">
           <h3>虚拟机列表</h3>
-          <span class="qd-pill" :class="nested.installed ? 'ok' : 'warn'">
-            嵌套虚拟化 {{ nested.compatible ? (nested.installed ? '已开启' : '未开启') : '不可用' }}
-          </span>
+          <span class="sub">{{ vms.length }} 台</span>
         </div>
         <el-table :data="vms" size="small" empty-text="暂无虚拟机，点击右上角新建" @row-click="openDetail" class="vm-table">
-          <el-table-column label="名称" min-width="170">
+          <el-table-column label="名称" min-width="150">
             <template #default="{ row }">
               <div class="vm-name">
                 <span class="state-dot" :class="row.state === 'running' ? 'on' : ''"></span>
@@ -66,27 +86,34 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="状态" width="110">
+          <el-table-column label="状态" width="96">
             <template #default="{ row }">
               <el-tag size="small" :type="row.state === 'running' ? 'success' : 'info'">{{ stateLabel(row.state) }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="配置" width="170">
+          <el-table-column label="配置" width="140">
             <template #default="{ row }">{{ row.cpus || '-' }} vCPU · {{ row.memory ? fmtBytes(row.memory) : '-' }}</template>
           </el-table-column>
-          <el-table-column prop="os" label="系统" width="120" />
-          <el-table-column label="自启" width="80">
+          <el-table-column prop="os" label="系统" width="90" />
+          <el-table-column label="自启" width="70">
             <template #default="{ row }">{{ row.autostart ? '是' : '否' }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="250" fixed="right">
+          <el-table-column label="操作" width="90">
             <template #default="{ row }">
-              <el-button v-if="row.state !== 'running'" link size="small" @click.stop="act(row, 'start')">启动</el-button>
-              <el-button v-else link size="small" @click.stop="act(row, 'shutdown')">关机</el-button>
-              <el-button link size="small" @click.stop="act(row, 'reboot')">重启</el-button>
-              <el-button link size="small" @click.stop="openSnapshots(row)">快照</el-button>
-              <el-popconfirm title="确认删除虚拟机及全部磁盘？" @confirm="act(row, 'delete')">
-                <template #reference><el-button link size="small" type="danger">删除</el-button></template>
-              </el-popconfirm>
+              <el-dropdown trigger="click" @command="(cmd: string) => onCommand(row, cmd)">
+                <el-button link size="small">
+                  操作<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                </el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item v-if="row.state !== 'running'" command="start">启动</el-dropdown-item>
+                    <el-dropdown-item v-else command="shutdown">关机</el-dropdown-item>
+                    <el-dropdown-item command="reboot">重启</el-dropdown-item>
+                    <el-dropdown-item command="snapshots">快照</el-dropdown-item>
+                    <el-dropdown-item command="delete" divided>删除</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
             </template>
           </el-table-column>
         </el-table>
@@ -131,7 +158,10 @@
     <el-drawer v-model="detailVisible" :title="`虚拟机 · ${detail.name || ''}`" size="620px">
       <div v-if="detail.name" class="detail">
         <div class="detail-section">
-          <h4>概要</h4>
+          <div class="section-head">
+            <h4>概要</h4>
+            <el-button size="small" type="primary" @click="openConsole">打开控制台</el-button>
+          </div>
           <div class="kv">
             <div class="row"><span>名称</span><b>{{ detail.name }}</b></div>
             <div class="row"><span>状态</span><b>{{ stateLabel(detail.state) }}</b></div>
@@ -222,6 +252,10 @@
       </template>
     </el-dialog>
 
+    <el-dialog v-model="consoleVisible" fullscreen destroy-on-close :title="`控制台 · ${consoleVm}`" class="console-dialog">
+      <VncConsole v-if="consoleVisible" :vm="consoleVm" />
+    </el-dialog>
+
     <el-dialog v-model="resizeDialog" title="磁盘扩容" width="420px">
       <el-form label-width="90px">
         <el-form-item label="磁盘">
@@ -240,9 +274,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { Plus, Refresh } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
+import { computed, defineAsyncComponent, onMounted, reactive, ref } from 'vue'
+import { ArrowDown, Plus, Refresh } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, type KVMSpec } from '@/api'
 import ModuleNotice from '@/components/ModuleNotice.vue'
 import { fmtBytes } from '@/utils/format'
@@ -254,6 +288,52 @@ const vms = ref<any[]>([])
 const isos = ref<any[]>([])
 const pools = ref<any[]>([])
 const nested = reactive({ compatible: false, installed: false, reason: '' })
+const nestedState = ref<{ supported: boolean; enabled: boolean; reason: string; path?: string }>({
+  supported: false,
+  enabled: false,
+  reason: ''
+})
+const nestedEnabled = ref(false)
+const nestedSaving = ref(false)
+
+async function loadNested() {
+  try {
+    const s = await api.kvmNested()
+    nestedState.value = s
+    nestedEnabled.value = s.enabled
+  } catch {}
+}
+
+async function toggleNested(val: boolean) {
+  nestedSaving.value = true
+  try {
+    const s = await api.kvmNestedSet(val)
+    nestedState.value = s
+    nestedEnabled.value = s.enabled
+    ElMessage.success(val ? '已开启嵌套虚拟化，重启虚拟机后生效' : '已关闭嵌套虚拟化')
+  } catch {
+    nestedEnabled.value = !val
+  } finally {
+    nestedSaving.value = false
+  }
+}
+
+async function onCommand(row: any, cmd: string) {
+  if (cmd === 'snapshots') return openSnapshots(row)
+  if (cmd === 'delete') {
+    try {
+      await ElMessageBox.confirm('确认删除该虚拟机及全部磁盘？', '删除虚拟机', {
+        type: 'warning',
+        confirmButtonText: '删除',
+        cancelButtonText: '取消'
+      })
+    } catch {
+      return
+    }
+    return act(row, 'delete')
+  }
+  return act(row, cmd)
+}
 
 const createVisible = ref(false)
 const creating = ref(false)
@@ -280,6 +360,15 @@ const resizeTarget = ref('')
 const resizeSource = ref('')
 const resizeGB = ref(20)
 const resizeVm = ref('')
+const consoleVisible = ref(false)
+const consoleVm = ref('')
+const VncConsole = defineAsyncComponent(() => import('@/components/VncConsole.vue'))
+
+function openConsole() {
+  if (!detail.name) return
+  consoleVm.value = detail.name
+  consoleVisible.value = true
+}
 
 const runningCount = computed(() => vms.value.filter((v) => v.state === 'running').length)
 
@@ -304,6 +393,7 @@ async function load() {
       const [isoRes, storageRes] = await Promise.all([api.kvmISO(), api.kvmStorage().catch(() => ({ items: [] }))])
       isos.value = isoRes.items || []
       pools.value = (storageRes as any).items || []
+      await loadNested()
     }
   } finally {
     loading.value = false
@@ -492,6 +582,26 @@ onMounted(load)
     background: var(--qd-success);
     box-shadow: 0 0 6px rgba(52, 211, 153, 0.7);
   }
+}
+
+.nested-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.nested-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.nested-desc {
+  font-size: 12px;
+  margin-top: 6px;
+  line-height: 1.6;
 }
 
 .bottom-grid {

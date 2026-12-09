@@ -12,6 +12,8 @@ type User struct {
 	Username  string `json:"username"`
 	Password  string `json:"password"`
 	Role      string `json:"role"`
+	Note      string `json:"note"`
+	Disabled  bool   `json:"disabled"`
 	CreatedAt int64  `json:"created_at"`
 	LastLogin int64  `json:"last_login"`
 }
@@ -34,6 +36,7 @@ type Setting struct {
 	MonitorDays   int    `json:"monitor_days"`
 	Developer     bool   `json:"developer_mode"`
 	ProMode       bool   `json:"pro_mode"`
+	PortalEnabled bool   `json:"portal_enabled"`
 	AIEnabled     bool   `json:"ai_enabled"`
 	AIBaseURL     string `json:"ai_base_url"`
 	AIModel       string `json:"ai_model"`
@@ -81,12 +84,29 @@ type AppState struct {
 	InstalledAt int64  `json:"installed_at"`
 }
 
+type DDNSRecord struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Provider   string `json:"provider"`
+	Domain     string `json:"domain"`
+	RecordType string `json:"record_type"`
+	ZoneID     string `json:"zone_id"`
+	RecordID   string `json:"record_id"`
+	Token      string `json:"token"`
+	Webhook    string `json:"webhook"`
+	Enabled    bool   `json:"enabled"`
+	LastIP     string `json:"last_ip"`
+	LastUpdate int64  `json:"last_update"`
+	Status     string `json:"status"`
+}
+
 type State struct {
 	Users    map[string]*User   `json:"users"`
 	Settings Setting            `json:"settings"`
 	Sites    []Site             `json:"sites"`
 	Forwards []Forward          `json:"forwards"`
 	Nodes    []Node             `json:"nodes"`
+	DDNS     []DDNSRecord       `json:"ddns"`
 	Apps     map[string]AppState `json:"apps"`
 	JWTSecret string            `json:"jwt_secret"`
 	Guide    map[string]bool    `json:"guide"`

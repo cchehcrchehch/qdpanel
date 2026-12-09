@@ -10,6 +10,9 @@ import (
 )
 
 func (a *App) handleKVMList(w http.ResponseWriter, r *http.Request) {
+	if a.handleKVMListDemo(w) {
+		return
+	}
 	feat, _ := a.caps.Get("kvm")
 	if !feat.Compatible {
 		ok(w, map[string]any{"compatible": false, "installed": false, "items": []any{}, "reason": feat.Reason})
@@ -54,10 +57,16 @@ func (a *App) handleKVMAction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleKVMISO(w http.ResponseWriter, r *http.Request) {
+	if a.demoISOState(w) {
+		return
+	}
 	ok(w, map[string]any{"items": kvmx.ISOs()})
 }
 
 func (a *App) handleKVMSnapshots(w http.ResponseWriter, r *http.Request) {
+	if a.demoSnapshots(w) {
+		return
+	}
 	name := r.URL.Query().Get("name")
 	if name == "" {
 		fail(w, http.StatusBadRequest, "缺少虚拟机名称")

@@ -39,8 +39,32 @@ func (a *App) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		r.Header.Set("X-Qd-User", claims.Sub)
+		r.Header.Set("X-Qd-Role", claims.Role)
 		next(w, r)
 	}
+}
+
+// requireAdmin 仅管理员可用
+func (a *App) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return a.requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Qd-Role") != "admin" {
+			fail(w, http.StatusForbidden, "需要管理员权限")
+			return
+		}
+		next(w, r)
+	})
+}
+
+// requireOperator 管理员与运维可用，只读账户被拒绝
+func (a *App) requireOperator(next http.HandlerFunc) http.HandlerFunc {
+	return a.requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		role := r.Header.Get("X-Qd-Role")
+		if role != "admin" && role != "operator" {
+			fail(w, http.StatusForbidden, "只读账户无权执行该操作")
+			return
+		}
+		next(w, r)
+	})
 }
 
 type loginRequest struct {
@@ -69,6 +93,10 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if user == nil || !auth.VerifyPassword(req.Password, user.Password) {
 		a.login.failure(ip)
 		fail(w, http.StatusUnauthorized, "用户名或密码错误")
+		return
+	}
+	if user.Disabled {
+		fail(w, http.StatusForbidden, "该账户已被禁用，请联系管理员")
 		return
 	}
 	a.login.reset(ip)
@@ -172,6 +200,16 @@ func (a *App) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "安全入口仅支持 4-32 位字母、数字、下划线和中划线")
 		return
 	}
+	if req.PortalEnabled {
+		var hasEntry bool
+		a.store.View(func(st *kvstore.State) {
+			hasEntry = st.Settings.SecurityEntry != "" || req.NewEntry != ""
+		})
+		if !hasEntry {
+			fail(w, http.StatusBadRequest, "开启子账户门户前请先设置安全入口")
+			return
+		}
+	}
 	err := a.store.Update(func(st *kvstore.State) error {
 		if req.NewEntry != "" {
 			st.Settings.SecurityEntry = req.NewEntry
@@ -188,6 +226,7 @@ func (a *App) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		st.Settings.AutoStart = req.AutoStart
 		st.Settings.Developer = req.Developer
 		st.Settings.ProMode = req.ProMode
+		st.Settings.PortalEnabled = req.PortalEnabled && st.Settings.SecurityEntry != ""
 		if req.MonitorDays > 0 {
 			st.Settings.MonitorDays = req.MonitorDays
 		}
@@ -221,13 +260,18 @@ func (a *App) handleUsers(w http.ResponseWriter, r *http.Request) {
 	type userView struct {
 		Username  string `json:"username"`
 		Role      string `json:"role"`
+		Note      string `json:"note"`
+		Disabled  bool   `json:"disabled"`
 		CreatedAt int64  `json:"created_at"`
 		LastLogin int64  `json:"last_login"`
 	}
 	var list []userView
 	a.store.View(func(s *kvstore.State) {
 		for _, u := range s.Users {
-			list = append(list, userView{Username: u.Username, Role: u.Role, CreatedAt: u.CreatedAt, LastLogin: u.LastLogin})
+			list = append(list, userView{
+				Username: u.Username, Role: u.Role, Note: u.Note, Disabled: u.Disabled,
+				CreatedAt: u.CreatedAt, LastLogin: u.LastLogin,
+			})
 		}
 	})
 	ok(w, list)
@@ -237,6 +281,7 @@ type createUserRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
 	Role     string `json:"role"`
+	Note     string `json:"note"`
 }
 
 func (a *App) handleCreateUser(w http.ResponseWriter, r *http.Request) {
@@ -260,12 +305,71 @@ func (a *App) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		}
 		s.Users[req.Username] = &kvstore.User{
 			Username: req.Username, Password: auth.HashPassword(req.Password),
-			Role: req.Role, CreatedAt: time.Now().Unix(),
+			Role: req.Role, Note: req.Note, CreatedAt: time.Now().Unix(),
 		}
 		return nil
 	})
 	if exists {
 		fail(w, http.StatusConflict, "用户已存在")
+		return
+	}
+	ok(w, nil)
+}
+
+type updateUserRequest struct {
+	Password string  `json:"password"`
+	Role     string  `json:"role"`
+	Note     *string `json:"note"`
+	Disabled *bool   `json:"disabled"`
+}
+
+func (a *App) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	var req updateUserRequest
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if req.Password != "" && len(req.Password) < 6 {
+		fail(w, http.StatusBadRequest, "密码至少 6 位")
+		return
+	}
+	if req.Role != "" && req.Role != "admin" && req.Role != "operator" && req.Role != "viewer" {
+		fail(w, http.StatusBadRequest, "角色仅支持 admin / operator / viewer")
+		return
+	}
+	current := r.Header.Get("X-Qd-User")
+	if name == current && req.Disabled != nil && *req.Disabled {
+		fail(w, http.StatusBadRequest, "不能禁用当前登录账户")
+		return
+	}
+	if name == current && req.Role != "" && req.Role != "admin" {
+		fail(w, http.StatusBadRequest, "不能降低当前登录账户的管理员角色")
+		return
+	}
+	var missing bool
+	a.store.Update(func(s *kvstore.State) error {
+		u, exists := s.Users[name]
+		if !exists {
+			missing = true
+			return nil
+		}
+		if req.Password != "" {
+			u.Password = auth.HashPassword(req.Password)
+		}
+		if req.Role != "" {
+			u.Role = req.Role
+		}
+		if req.Note != nil {
+			u.Note = *req.Note
+		}
+		if req.Disabled != nil {
+			u.Disabled = *req.Disabled
+		}
+		return nil
+	})
+	if missing {
+		fail(w, http.StatusNotFound, "用户不存在")
 		return
 	}
 	ok(w, nil)

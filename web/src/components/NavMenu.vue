@@ -47,15 +47,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
-  Box, Compass, Connection, Cpu, DataBoard, Grid, Lock, MagicStick, Monitor,
-  Odometer, Platform, Setting, Trophy
+  Box, Compass, Connection, Cpu, DataBoard, Grid, Link, Lock, MagicStick, Monitor,
+  Odometer, Platform, Setting, Trophy, UserFilled
 } from '@element-plus/icons-vue'
 import { api } from '@/api'
 import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
 
 defineEmits<{ (e: 'navigate'): void }>()
 
 const app = useAppStore()
+const auth = useAuthStore()
+const role = computed(() => auth.user?.role || 'admin')
 const version = ref('1.0.0')
 const hostname = ref('')
 
@@ -84,6 +87,7 @@ const menu = computed(() => {
       label: '网络',
       items: [
         { path: '/network', label: '网络', icon: Connection },
+        { path: '/domains', label: '域名', icon: Link },
         { path: '/nodes', label: '数据中心', icon: Compass }
       ]
     },
@@ -91,7 +95,8 @@ const menu = computed(() => {
       label: '运维',
       items: [
         { path: '/terminal', label: '终端', icon: Platform },
-        { path: '/security', label: '安全', icon: Lock }
+        { path: '/security', label: '安全', icon: Lock },
+        { path: '/accounts', label: '子账户', icon: UserFilled }
       ]
     },
     {
@@ -110,7 +115,14 @@ const menu = computed(() => {
       items: g.items.filter((item) => {
         if (item.path === '/vms') return app.compatible('kvm')
         if (item.path === '/lxc') return app.compatible('lxc')
-        if (item.path === '/nodes') return app.proMode
+        if (item.path === '/nodes') return app.proMode && role.value !== 'viewer'
+        if (item.path === '/accounts') return app.proMode && role.value === 'admin'
+        if (role.value === 'viewer') {
+          return ['/overview', '/apps', '/websites', '/containers', '/vms', '/lxc', '/network', '/ai'].includes(item.path)
+        }
+        if (role.value === 'operator') {
+          return ['/settings', '/security', '/guide', '/accounts'].indexOf(item.path) === -1
+        }
         return true
       })
     }))

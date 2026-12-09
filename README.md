@@ -5,7 +5,7 @@
 后端为 Go 标准库实现（无任何第三方依赖），前端为 Vue 3 + Vite + TypeScript + Element Plus + ECharts，容器、虚拟机、组网等能力全部按需选装，不预装也不强依赖。
 
 - 发布包体积约 3.2 MB，后端二进制 5.8 MB，常驻内存约 30–50 MB
-- 一条命令打开管理菜单（选择型安装，不会静默全装）：`curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.1/scripts/qdcop.sh | sh`
+- 一条命令打开管理菜单（选择型安装，不会静默全装）：`curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.2.0/scripts/qdcop.sh | sh`
 
 ## 仓库与下载源
 
@@ -13,9 +13,9 @@
 | --- | --- |
 | GitHub 源码 | https://github.com/cchehcrchehch/qdpanel |
 | Gitee 源码 | https://gitee.com/Sddccce/qdpanel |
-| CDN 脚本（备用） | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.1/scripts/qdcop.sh |
-| CDN 备二 | https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.1/scripts/qdcop.sh |
-| CDN 安装包 | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.1/dist/qdpanel-full.tar.gz |
+| CDN 脚本（备用） | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.2.0/scripts/qdcop.sh |
+| CDN 备二 | https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.2.0/scripts/qdcop.sh |
+| CDN 安装包 | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.2.0/dist/qdpanel-full.tar.gz |
 
 安装脚本会按「Gitee → jsDelivr → gcore → GitHub」依次尝试下载安装包，每个源下载后都校验文件完整性，不可用则自动切换；也可用 `QDP_MIRROR` 指定自定义镜像。
 
@@ -92,7 +92,7 @@ qdpanel/
 
 ```sh
 # CDN（推荐，国内外均可访问）
-curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.1/scripts/qdcop.sh | sh
+curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.2.0/scripts/qdcop.sh | sh
 
 # GitHub
 curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/qdcop.sh | sh
@@ -119,9 +119,9 @@ qd reset-password <新密码>   # 忘记密码时可在服务器上重置
 
 1. 下载安装包并上传到服务器
 
-   - CDN：https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.1/dist/qdpanel-full.tar.gz
-   - GitHub：https://github.com/cchehcrchehch/qdpanel/releases/download/v1.1.1/qdpanel-full.tar.gz
-   - Gitee（公开后）：https://gitee.com/Sddccce/qdpanel/releases/download/v1.1.1/qdpanel-full.tar.gz
+   - CDN：https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.2.0/dist/qdpanel-full.tar.gz
+   - GitHub：https://github.com/cchehcrchehch/qdpanel/releases/download/v1.2.0/qdpanel-full.tar.gz
+   - Gitee（公开后）：https://gitee.com/Sddccce/qdpanel/releases/download/v1.2.0/qdpanel-full.tar.gz
 
 2. 解压后执行安装
 
@@ -255,9 +255,42 @@ go run . -addr 127.0.0.1:8090 -data /tmp/qdpanel-data
 
 ## 界面与主题
 
-顶栏右侧可一键切换浅色/深色，选择会保存到面板设置，登录后自动应用；首屏脚本会在渲染前读取本地偏好，避免闪烁。
+默认浅色主题，顶栏右侧可一键切换深色；选择会保存到面板设置，首屏脚本在渲染前读取本地偏好，避免闪烁。
 
 视觉上参照 1Panel / kpanel / jzpanel 的卡片化布局：侧栏分组菜单、统计卡、紧凑表格、状态徽标，颜色均由 CSS 变量驱动，两套主题共用同一组件结构。
+
+## 子账户与门户
+
+「子账户」是独立菜单页（需专业模式 + 管理员）：
+
+- 角色：`admin`（全部权限）、`operator`（运维操作，无账户与设置权限）、`viewer`（只读）
+- 支持创建、编辑角色与备注、重置密码、禁用/启用、删除
+- 服务端按角色拦截写接口：只读账户写操作返回 403，禁用账户登录直接被拒
+
+**子账户门户**开关在「设置 → 专业设置」，仅当平台兼容虚拟化（KVM）时显示，且必须先设置安全入口：
+
+- 开启后，`http://IP:端口/` 返回子账户门户（登录 / 注册）；管理面板只能通过 `http://IP:端口/<安全入口>/` 访问
+- 注册的账户默认为只读角色，可在「子账户」页调整
+- 门户提供资源概览、个人中心与角色说明，管理员可一键跳转管理面板
+
+每个账户都有「个人中心」（顶栏用户菜单进入）：查看账户信息与角色说明、修改密码、退出。
+
+## 域名与 DDNS
+
+「域名」菜单支持多家服务商：
+
+| 服务商 | 需要填写 |
+| --- | --- |
+| Cloudflare | 完整域名 + API Token（Zone.DNS 编辑）；Zone ID / Record ID 可留空自动查询 |
+| DNSPod / 腾讯云 | 完整域名 + 登录令牌（`ID,Token` 格式） |
+| NameSilo | 完整域名 + 账号 API Key |
+| 通用 Webhook | 地址支持 `{ip}` / `{domain}` 占位符，可直接对接 Lucky 等工具 |
+
+记录启用后每 10 分钟自动同步，也可手动「立即同步全部」。公网 IP 依次从 ipify、ifconfig.me、ip.sb 获取。
+
+## 检测更新
+
+「设置 → 更新」可检查最新版本（优先 Gitee，失败回退 GitHub），展示版本号、发布时间与更新日志，并在服务器执行 `qd update` 完成升级。
 
 ## 虚拟化管理（KVM）
 
@@ -299,7 +332,7 @@ TLS 握手阶段就连接失败，与文件内容无关，通常是服务器访�
 # 国内 Gitee
 curl -fsSL https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
 # jsDelivr 备用节点
-curl -fsSL https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.1/scripts/qdcop.sh | sh
+curl -fsSL https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.2.0/scripts/qdcop.sh | sh
 # 用 wget（TLS 栈不同，部分环境能过）
 wget -O - https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
 ```
@@ -308,7 +341,7 @@ wget -O - https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
 
 ```sh
 # 本机
-curl -fLO https://gitee.com/Sddccce/qdpanel/releases/download/v1.1.1/qdpanel-full.tar.gz
+curl -fLO https://gitee.com/Sddccce/qdpanel/releases/download/v1.2.0/qdpanel-full.tar.gz
 scp qdpanel-full.tar.gz root@服务器IP:/root/
 
 # 服务器

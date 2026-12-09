@@ -127,6 +127,7 @@ export interface Setting {
   monitor_days: number
   developer_mode: boolean
   pro_mode: boolean
+  portal_enabled: boolean
   ssh_port: number
   timezone: string
   ai_enabled: boolean
@@ -142,6 +143,22 @@ export interface AIConfig {
   model: string
   has_key: boolean
   system_prompt: string
+}
+
+export interface DDNSRecord {
+  id: string
+  name: string
+  provider: string
+  domain: string
+  record_type: string
+  zone_id: string
+  record_id: string
+  webhook: string
+  has_token: boolean
+  enabled: boolean
+  last_ip: string
+  last_update: number
+  status: string
 }
 
 export interface DockerMirrorState {
@@ -197,6 +214,10 @@ export const api = {
   overview: () => http.get<any, Overview>('/system/overview'),
   capabilities: () => http.get<any, { features: Feature[]; virtualized: boolean }>('/system/capabilities'),
   systemInfo: () => http.get<any, any>('/system/info'),
+  checkUpdate: () => http.get<any, { current: string; latest: string; has_update: boolean; notes: string; url: string; source: string; published_at: string }>('/system/update'),
+  portalConfig: () => http.get<any, { enabled: boolean; has_entry: boolean }>('/portal/config'),
+  portalRegister: (payload: { username: string; password: string; note?: string }) =>
+    http.post<any, any>('/portal/register', payload),
 
   dockerSummary: () => http.get<any, any>('/docker/summary'),
   containers: () => http.get<any, { available: boolean; items: ContainerItem[] }>('/docker/containers'),
@@ -218,6 +239,16 @@ export const api = {
   kvmResize: (name: string, disk: string, sizeGB: number) =>
     http.post(`/kvm/vms/${encodeURIComponent(name)}/resize`, { disk, size_gb: sizeGB }),
   kvmStorage: () => http.get<any, { available: boolean; reason?: string; items: any[] }>('/kvm/storage'),
+  kvmNested: () => http.get<any, { supported: boolean; enabled: boolean; path: string; reason: string }>('/kvm/nested'),
+  kvmNestedSet: (enabled: boolean) => http.post<any, any>('/kvm/nested', { enabled }),
+
+  ddnsRecords: () => http.get<any, { items: DDNSRecord[] }>('/ddns/records'),
+  ddnsCreate: (payload: any) => http.post<any, DDNSRecord>('/ddns/records', payload),
+  ddnsUpdate: (id: string, payload: any) => http.put<any, any>(`/ddns/records/${id}`, payload),
+  ddnsDelete: (id: string) => http.delete(`/ddns/records/${id}`),
+  ddnsSync: (id: string) => http.post<any, DDNSRecord>(`/ddns/records/${id}/sync`),
+  ddnsSyncAll: () => http.post<any, { synced: number; failed: number }>('/ddns/sync'),
+  ddnsStatus: () => http.get<any, { ip: string; error?: string }>('/ddns/status'),
 
   dockerMirrors: () => http.get<any, DockerMirrorState>('/docker/mirrors'),
   updateDockerMirrors: (payload: { mirrors: string[]; apply?: boolean }) =>
@@ -255,6 +286,7 @@ export const api = {
   updateSettings: (payload: any) => http.put<any, Setting>('/settings', payload),
   users: () => http.get<any, any[]>('/users'),
   createUser: (payload: any) => http.post('/users', payload),
+  updateUser: (name: string, payload: any) => http.put(`/users/${encodeURIComponent(name)}`, payload),
   deleteUser: (name: string) => http.delete(`/users/${encodeURIComponent(name)}`),
 
   guide: () => http.get<any, { steps: GuideStep[]; completed: number; total: number }>('/guide'),

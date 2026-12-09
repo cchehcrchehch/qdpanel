@@ -37,6 +37,9 @@ func (a *App) handleKVMCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleKVMDetail(w http.ResponseWriter, r *http.Request) {
+	if a.demoVMDetail(w, r.PathValue("name")) {
+		return
+	}
 	if okay, reason := a.kvmReady(); !okay {
 		fail(w, http.StatusBadRequest, reason)
 		return
@@ -112,7 +115,37 @@ func (a *App) handleKVMResize(w http.ResponseWriter, r *http.Request) {
 	ok(w, nil)
 }
 
+func (a *App) handleKVMNested(w http.ResponseWriter, r *http.Request) {
+	if demoKVMEnabled() {
+		ok(w, kvmx.NestedState{Supported: true, Enabled: true, Path: "(预览模式)"})
+		return
+	}
+	ok(w, kvmx.NestedStatus())
+}
+
+func (a *App) handleKVMSetNested(w http.ResponseWriter, r *http.Request) {
+	if demoKVMEnabled() {
+		ok(w, map[string]any{"enabled": true, "demo": true})
+		return
+	}
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if err := kvmx.SetNested(req.Enabled); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ok(w, kvmx.NestedStatus())
+}
+
 func (a *App) handleKVMStorage(w http.ResponseWriter, r *http.Request) {
+	if a.demoToolState(w) {
+		return
+	}
 	if okay, reason := a.kvmReady(); !okay {
 		ok(w, map[string]any{"available": false, "reason": reason, "items": []any{}})
 		return

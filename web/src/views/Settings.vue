@@ -99,6 +99,12 @@
               <el-switch v-model="form.pro_mode" />
               <span class="hint">开启后显示数据中心与面板子账户管理</span>
             </el-form-item>
+            <el-form-item v-if="app.compatible('kvm')" label="子账户门户">
+              <el-switch v-model="form.portal_enabled" :disabled="!form.security_entry" />
+              <span class="hint">
+                {{ form.security_entry ? '开启后根路径提供子账户登录/注册门户，管理面板仅能通过安全入口访问' : '需先在「安全入口」中设置访问路径' }}
+              </span>
+            </el-form-item>
             <el-form-item label="开发者模式">
               <el-switch v-model="form.developer_mode" />
               <span class="hint">显示接口原始响应与调试信息</span>
@@ -186,6 +192,29 @@
           <p v-if="mirrorMessage" class="tip">{{ mirrorMessage }}</p>
         </div>
       </el-tab-pane>
+      <el-tab-pane label="更新" name="update">
+        <div class="qd-card form-card">
+          <div class="update-row">
+            <div>
+              <div class="update-title">面板版本</div>
+              <div class="qd-dim">当前 v{{ updateInfo?.current || auth.user?.version || '1.1.1' }}</div>
+            </div>
+            <el-button :loading="checking" @click="checkUpdate">检测更新</el-button>
+          </div>
+          <div v-if="updateInfo" class="update-result">
+            <div class="row"><span>最新版本</span><b>{{ updateInfo.latest }}</b></div>
+            <div class="row"><span>来源</span><b>{{ updateInfo.source === 'gitee' ? 'Gitee' : 'GitHub' }}</b></div>
+            <div class="row"><span>发布时间</span><b>{{ updateInfo.published_at || '-' }}</b></div>
+            <div class="status" :class="updateInfo.has_update ? 'warn' : 'ok'">
+              {{ updateInfo.has_update ? '发现新版本，可在服务器执行 qd update 升级' : '已是最新版本' }}
+            </div>
+            <pre v-if="updateInfo.notes" class="notes">{{ updateInfo.notes }}</pre>
+            <el-link v-if="updateInfo.url" :href="updateInfo.url" target="_blank" type="primary">查看发布页</el-link>
+          </div>
+          <div v-if="updateError" class="update-error">{{ updateError }}</div>
+          <p class="tip">升级命令：qd update（拉取最新安装包并重启服务）</p>
+        </div>
+      </el-tab-pane>
     </el-tabs>
   </div>
 </template>
@@ -212,6 +241,7 @@ const form = reactive<Setting>({
   monitor_days: 7,
   developer_mode: false,
   pro_mode: false,
+  portal_enabled: false,
   ssh_port: 22,
   timezone: 'Asia/Shanghai',
   ai_enabled: false,
@@ -232,6 +262,21 @@ const aiForm = reactive({
 const mirrorState = ref<DockerMirrorState | null>(null)
 const mirrorText = ref('')
 const mirrorMessage = ref('')
+const updateInfo = ref<any>(null)
+const updateError = ref('')
+const checking = ref(false)
+
+async function checkUpdate() {
+  checking.value = true
+  updateError.value = ''
+  try {
+    updateInfo.value = await api.checkUpdate()
+  } catch (e: any) {
+    updateError.value = e.message || '检测失败'
+  } finally {
+    checking.value = false
+  }
+}
 
 async function loadMirrors() {
   const st = await api.dockerMirrors()
@@ -371,6 +416,73 @@ onMounted(load)
   font-size: 12.5px;
   line-height: 1.7;
   color: var(--qd-text-dim);
+}
+
+.update-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--qd-border);
+}
+
+.update-title {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.update-result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+
+  .row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12.5px;
+
+    span {
+      color: var(--qd-text-mute);
+    }
+  }
+
+  .status {
+    padding: 9px 12px;
+    border-radius: 9px;
+    font-size: 12.5px;
+
+    &.ok {
+      color: var(--qd-success);
+      background: rgba(52, 211, 153, 0.1);
+    }
+
+    &.warn {
+      color: var(--qd-warning);
+      background: rgba(251, 191, 36, 0.1);
+    }
+  }
+
+  .notes {
+    margin: 0;
+    max-height: 180px;
+    overflow: auto;
+    background: var(--qd-code-bg);
+    border: 1px solid var(--qd-border);
+    border-radius: 9px;
+    padding: 12px;
+    font-size: 12px;
+    line-height: 1.7;
+    white-space: pre-wrap;
+  }
+}
+
+.update-error {
+  margin-top: 14px;
+  color: var(--qd-danger);
+  font-size: 12.5px;
 }
 
 .hint {

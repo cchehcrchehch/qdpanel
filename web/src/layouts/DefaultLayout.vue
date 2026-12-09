@@ -49,6 +49,7 @@
             </div>
             <template #dropdown>
               <el-dropdown-menu>
+                <el-dropdown-item command="profile">个人中心</el-dropdown-item>
                 <el-dropdown-item command="settings">面板设置</el-dropdown-item>
                 <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
               </el-dropdown-menu>
@@ -101,6 +102,8 @@ function onCommand(cmd: string) {
     router.push('/login')
   } else if (cmd === 'settings') {
     router.push('/settings')
+  } else if (cmd === 'profile') {
+    router.push('/profile')
   }
 }
 
