@@ -30,7 +30,7 @@
 
 set -eu
 
-QDP_VERSION="1.3.0"
+QDP_VERSION="1.3.1"
 REPO_SLUG="cchehcrchehch/qdpanel"
 GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
@@ -70,12 +70,18 @@ tty_ok() { [ -c /dev/tty ] && [ -t 0 ] || [ -c /dev/tty ]; }
 
 ask_yn() {
     prompt="$1"; def="${2:-n}"
-    if [ "$ASSUME_YES" = "1" ] || [ ! -c /dev/tty ]; then
+    if [ "$ASSUME_YES" = "1" ]; then
         [ "$def" = "y" ] && return 0 || return 1
     fi
-    printf '%s [%s]: ' "$prompt" "$def" > /dev/tty
     ans=""
-    read -r ans < /dev/tty 2>/dev/null || ans=""
+    if [ -c /dev/tty ] && { printf '%s [%s]: ' "$prompt" "$def" > /dev/tty; } 2>/dev/null && read -r ans < /dev/tty 2>/dev/null; then
+        :
+    elif [ -t 0 ]; then
+        printf '%s [%s]: ' "$prompt" "$def"
+        read -r ans || ans=""
+    else
+        [ "$def" = "y" ] && return 0 || return 1
+    fi
     case "$ans" in
         [Yy]*) return 0 ;;
         [Nn]*) return 1 ;;
@@ -85,30 +91,56 @@ ask_yn() {
 
 ask_value() {
     prompt="$1"; def="$2"
-    if [ "$ASSUME_YES" = "1" ] || [ ! -c /dev/tty ]; then
+    if [ "$ASSUME_YES" = "1" ]; then
         printf '%s' "$def"
         return 0
     fi
-    printf '%s [%s]: ' "$prompt" "$def" > /dev/tty
     v=""
-    read -r v < /dev/tty 2>/dev/null || v=""
-    [ -z "$v" ] && v="$def"
-    printf '%s' "$v"
+    if [ -c /dev/tty ] && { printf '%s [%s]: ' "$prompt" "$def" > /dev/tty; } 2>/dev/null && read -r v < /dev/tty 2>/dev/null; then
+        [ -z "$v" ] && v="$def"
+        printf '%s' "$v"
+        return 0
+    fi
+    if [ -t 0 ]; then
+        printf '%s [%s]: ' "$prompt" "$def"
+        read -r v || v=""
+        [ -z "$v" ] && v="$def"
+        printf '%s' "$v"
+        return 0
+    fi
+    printf '\n%s当前终端不支持交互输入（无法读取 /dev/tty）。%s\n' "$c_err" "$c_off" >&2
+    printf '  请在可交互终端中运行，或用非交互方式：QDP_ASSUME_YES=1 QDP_COMPONENTS="0" sh qdcop.sh install\n' >&2
+    exit 1
 }
 
 ask_secret() {
     prompt="$1"
-    if [ "$ASSUME_YES" = "1" ] || [ ! -c /dev/tty ]; then
+    if [ "$ASSUME_YES" = "1" ]; then
         printf '%s' ""
         return 0
     fi
-    printf '%s: ' "$prompt" > /dev/tty
-    stty -echo < /dev/tty 2>/dev/null || true
     v=""
-    read -r v < /dev/tty 2>/dev/null || v=""
-    stty echo < /dev/tty 2>/dev/null || true
-    printf '\n' > /dev/tty
-    printf '%s' "$v"
+    if [ -c /dev/tty ] && { printf '%s: ' "$prompt" > /dev/tty; } 2>/dev/null; then
+        stty -echo < /dev/tty 2>/dev/null || true
+        if read -r v < /dev/tty 2>/dev/null; then
+            stty echo < /dev/tty 2>/dev/null || true
+            printf '\n' > /dev/tty
+            printf '%s' "$v"
+            return 0
+        fi
+        stty echo < /dev/tty 2>/dev/null || true
+    fi
+    if [ -t 0 ]; then
+        printf '%s: ' "$prompt"
+        stty -echo 2>/dev/null || true
+        read -r v || v=""
+        stty echo 2>/dev/null || true
+        printf '\n'
+        printf '%s' "$v"
+        return 0
+    fi
+    printf '\n%s当前终端不支持交互输入，无法读取密码。%s\n' "$c_err" "$c_off" >&2
+    exit 1
 }
 
 # ---------- 环境 ----------
