@@ -1,0 +1,206 @@
+# QdPanel
+
+前后端分离的 Linux 服务器管理面板，参考 1Panel 与 kpanel 的交互与视觉风格：左侧分组菜单、深色卡片布局、实时资源监控。
+
+后端为 Go 标准库实现（无任何第三方依赖），前端为 Vue 3 + Vite + TypeScript + Element Plus + ECharts，容器、虚拟机、组网等能力全部按需选装，不预装也不强依赖。
+
+- 发布包体积约 3.2 MB，后端二进制 5.8 MB，常驻内存约 30–50 MB
+- 一条命令完成安装：`curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/qdcop.sh | sh`
+
+## 功能
+
+| 模块 | 能力 |
+| --- | --- |
+| 首页 | CPU / 内存 / 磁盘 / 网络 / GPU 实时监控，SSE 推送曲线，系统信息与能力状态 |
+| 应用市场 | 组件目录与在线安装，安装日志实时回显，完成后自动刷新能力 |
+| Web 服务 | Nginx 状态、站点与反向代理创建，配置写入 `conf.d` 并通过 `nginx -t` 校验 |
+| 容器 | Docker 容器列表、启停、重启、删除、日志、镜像列表与拉取 |
+| 虚拟机 | KVM / libvirt 虚拟机列表、启停、快照、镜像文件、嵌套虚拟化状态 |
+| LXC | 系统级容器列表与状态 |
+| 网络 | 网卡、防火墙规则增删、端口转发、异地组网方案切换、FRP 状态 |
+| 数据中心 | 多节点纳管、分组、在线探测与延迟 |
+| 终端 | WebSocket + PTY 的真实 Shell，支持尺寸自适应与 shell 回退 |
+| 安全 | 安全入口、登录失败锁定、账户管理 |
+| 设置 | 面板标题、安全入口、密码、主题语言、SSH 端口、时区 |
+| 新手引导 | 初始化步骤进度，未完成项按需引导到对应模块 |
+
+## 按需选装与能力探测
+
+以下能力默认不安装，未安装时面板正常运行，对应页面展示安装引导：
+
+- Docker（容器管理）
+- KVM / libvirt（虚拟机）
+- LXC（系统级容器）
+- MeshLink / EasyTier / FRP（异地组网与中转）
+- Nginx（Web 服务）、Samba（文件共享）
+
+探测规则：
+
+- **KVM**：需要可访问的 `/dev/kvm` 且 CPU 具备虚拟化扩展（`vmx` / `svm` / `kvm`）。不满足时后端标记为不兼容，前端菜单不出现虚拟化入口，应用市场也过滤掉对应条目。
+- **嵌套虚拟化**：仅在运行于虚拟化环境（DMI、hypervisor CPU flag）且宿主机已开启嵌套时才出现。
+- **LXC**：在容器环境内（`/.dockerenv`、cgroup 特征）判定为不兼容并隐藏。
+
+## 架构
+
+```
+qdpanel/
+├── server/                 # Go 后端（标准库，无第三方依赖）
+│   ├── main.go             # 入口：初始化数据、启动 HTTP 服务
+│   └── internal/
+│       ├── api/            # 路由、认证、各模块接口
+│       ├── auth/           # PBKDF2 口令哈希、HS256 JWT
+│       ├── ws/             # 最小 WebSocket 实现（用于终端）
+│       ├── sysinfo/        # /proc 采集：CPU、内存、磁盘、网络、GPU
+│       ├── capability/     # 能力探测与兼容性判定
+│       ├── dockerx/        # docker CLI 封装
+│       ├── kvmx/           # virsh 封装
+│       ├── netx/           # 网卡、防火墙、端口转发、组网、FRP
+│       ├── webx/           # Nginx 站点配置生成与校验
+│       ├── termx/          # PTY 会话
+│       ├── appstore/       # 应用目录与安装任务
+│       └── kvstore/        # JSON 状态存储（data/state.json）
+├── web/                    # Vue3 前端
+│   ├── src/api/            # HTTP 封装与接口定义
+│   ├── src/stores/         # Pinia：登录态、能力与设置
+│   ├── src/layouts/        # 侧栏 + 顶栏布局（窄屏抽屉菜单）
+│   ├── src/views/          # 各功能页面
+│   └── src/components/     # 统计卡、趋势图、空状态等
+├── scripts/qdcop.sh        # 安装与管理脚本
+├── build.sh                # 构建发布包
+└── release/                # 构建产物（不入库）
+```
+
+前后端通过 `/api/*` 通信，前端使用 hash 路由，因此可直接部署在任意子路径（安全入口）下；`axios` 的 baseURL 为相对路径 `api`，配合后端的安全入口前缀自动生效。
+
+## 快速开始
+
+### 在线安装
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/qdcop.sh | sh
+```
+
+安装向导会依次完成：检查 root → 更新软件包索引 → 安装基础工具 → 安装面板并配置服务托管（systemd / OpenRC / nohup）→ 启动并健康检查 → 展示面板信息 → 可选安装常用工具 → 可选登记到数据中心群组。
+
+初始管理员为 `admin`，密码在首次启动时随机生成并打印到安装日志：
+
+```sh
+grep '初始密码' /opt/qdpanel/qdpanel.log
+```
+
+### 离线安装
+
+1. 下载 Release 中的 `qdpanel-full.tar.gz` 并上传到服务器
+2. 解压后执行安装
+
+```sh
+tar -xzf qdpanel-full.tar.gz
+sh qdcop.sh install
+```
+
+### 从源码构建
+
+```sh
+# 依赖：Go >= 1.22、Node >= 18
+sh build.sh          # 产出 release/ 与 qdpanel-full.tar.gz
+```
+
+也可以分别构建：
+
+```sh
+cd web && npm install && npm run build      # 前端产物在 web/dist
+cd server && CGO_ENABLED=0 go build -o qdpanel-server .
+```
+
+后端可用 `-web` 指向前端产物目录，自行托管静态资源：
+
+```sh
+./qdpanel-server -addr 0.0.0.0:8090 -data /opt/qdpanel/data -web ./webdist
+```
+
+### 开发模式
+
+```sh
+cd web
+npm install
+npm run dev     # http://localhost:5173，/api 代理到 127.0.0.1:8090
+```
+
+同时启动后端：
+
+```sh
+cd server
+go run . -addr 127.0.0.1:8090 -data /tmp/qdpanel-data
+```
+
+## 管理脚本
+
+脚本安装到 `/opt/qdpanel/qdcop.sh`，并软链为 `qd`。
+
+| 命令 | 说明 |
+| --- | --- |
+| `qd install` | 交互式安装向导（默认） |
+| `qd info` | 查看地址、端口、数据目录、磁盘占用、运行内存、初始密码位置 |
+| `qd tools` | 安装常用 Linux 工具（htop、vim、git、jq、socat、net-tools、lsof、nftables） |
+| `qd node` | 将本机加入数据中心群组，可选直接调用管理端 API 注册 |
+| `qd update` | 更新面板程序与脚本并重启 |
+| `qd self-update` | 仅更新脚本自身 |
+| `qd copy` | 输出复制到其他服务器的命令 |
+| `qd start` / `stop` / `restart` / `status` | 服务控制 |
+| `qd reset-password <新密码>` | 重置管理员密码 |
+| `qd uninstall` | 卸载（含数据目录） |
+
+可用环境变量：`QDP_PORT`（默认 8090）、`QDP_INSTALL_DIR`（默认 `/opt/qdpanel`）、`QDP_ASSUME_YES=1`（非交互，全部取默认值）。
+
+## 配置与数据
+
+- 数据目录：`/opt/qdpanel/data/state.json`（用户、设置、站点、转发、节点、JWT 密钥）
+- 安装目录：`/opt/qdpanel`（`qdpanel-server`、`webdist/`、`qdcop.sh`、`qdpanel.log`）
+- 服务单元：`/etc/systemd/system/qdpanel.service` 或 `/etc/init.d/qdpanel`
+
+后端启动参数：
+
+| 参数 | 环境变量 | 默认值 |
+| --- | --- | --- |
+| `-addr` | `QDP_ADDR` | `0.0.0.0:8090` |
+| `-data` | `QDP_DATA` | `/opt/qdpanel/data` |
+| `-web` | `QDP_WEB` | 可执行文件同级的 `webdist` |
+| `-reset-password` | — | 重置指定管理员密码后退出 |
+
+## 接口概览
+
+响应统一为 `{"code":0,"data":...}`，失败为 `{"code":<状态码>,"msg":"..."}`。认证使用 `Authorization: Bearer <JWT>`，SSE 与 WebSocket 可通过 `?token=` 传递。
+
+| 分组 | 主要接口 |
+| --- | --- |
+| 认证 | `POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/password` |
+| 系统 | `GET /api/system/overview`、`GET /api/system/stream`（SSE）、`GET /api/system/capabilities` |
+| 容器 | `GET /api/docker/containers`、`POST /api/docker/containers/{id}/{action}`、`GET /api/docker/containers/{id}/logs` |
+| 虚拟机 | `GET /api/kvm/vms`、`POST /api/kvm/vms/{name}/{action}`、`GET /api/kvm/snapshots` |
+| 网络 | `GET /api/net/interfaces`、`GET/POST/DELETE /api/net/firewall/rules`、`GET/POST /api/net/forwards` |
+| 组网 | `GET /api/net/mesh/providers`、`POST /api/net/mesh/{key}/{action}` |
+| 站点 | `GET/POST /api/web/sites`、`POST /api/web/sites/{id}/toggle` |
+| 应用 | `GET /api/apps`、`POST /api/apps/install`、`GET /api/apps/tasks/{id}` |
+| 节点 | `GET/POST /api/nodes`、`POST /api/nodes/{id}/probe` |
+| 终端 | `GET /api/terminal?shell=/bin/sh&token=...`（WebSocket） |
+
+## 安全说明
+
+- 面板需以 root 运行（管理容器、防火墙、服务等），请仅部署在受控网络中
+- 首次启动生成随机管理员密码，登录后请立即修改
+- **安全入口**：设置后所有未带前缀的请求返回 404，可显著降低扫描与暴力破解风险
+- 登录连续 5 次失败锁定 5 分钟；JWT 有效期 7 天
+- 密码使用 PBKDF2-HMAC-SHA256（12 万次迭代）存储
+- 建议在面板前再加一层 TLS 反向代理或防火墙白名单
+
+## 已知限制
+
+- Web 服务仅覆盖站点与反向代理，暂未实现 DNS、域名解析、证书申请
+- Docker 目前支持已有容器的管理，尚未提供容器创建向导
+- 游戏服面板与 AI Agent 为界面入口与规划说明，未接真实实现
+- 端口转发依赖 `iptables`，使用纯 nftables 的系统需要兼容层
+- 在禁止访问 `/proc/stat`、`/sys/class/net` 的受限容器（如部分 PRoot 环境）中，CPU、网络与网卡信息会显示为不可用，面板其余功能不受影响
+
+## 许可
+
+MIT
