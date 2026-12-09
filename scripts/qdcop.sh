@@ -1,9 +1,9 @@
 #!/bin/sh
 # QdPanel 安装与管理脚本
 #
-#   CDN（推荐）：curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.4/scripts/qdcop.sh | sh
-#   Gitee（公开后）：curl -fsSL https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
-#   GitHub：     curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/qdcop.sh | sh
+#   Gitee（国内推荐）：curl -fsSL https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
+#   CDN 备用：       curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.5/scripts/qdcop.sh | sh
+#   GitHub：         curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/qdcop.sh | sh
 #
 # 用法：sh qdcop.sh [命令]
 #   不带参数：显示管理菜单（安装、更新、组件、数据中心、服务控制等）
@@ -30,14 +30,16 @@
 
 set -eu
 
-QDP_VERSION="1.0.4"
+QDP_VERSION="1.0.5"
 REPO_SLUG="cchehcrchehch/qdpanel"
 GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
 GITEE_RAW_URL="https://gitee.com/$GITEE_SLUG/raw/main/scripts/qdcop.sh"
 JSDELIVR_RAW_URL="https://cdn.jsdelivr.net/gh/$REPO_SLUG@v$QDP_VERSION/scripts/qdcop.sh"
+GCORE_RAW_URL="https://gcore.jsdelivr.net/gh/$REPO_SLUG@v$QDP_VERSION/scripts/qdcop.sh"
 RELEASE_URL="https://github.com/$REPO_SLUG/releases/download/v$QDP_VERSION/qdpanel-full.tar.gz"
 GITEE_RELEASE_URL="https://gitee.com/$GITEE_SLUG/releases/download/v$QDP_VERSION/qdpanel-full.tar.gz"
+GCORE_RELEASE_URL="https://gcore.jsdelivr.net/gh/$REPO_SLUG@v$QDP_VERSION/dist/qdpanel-full.tar.gz"
 JSDELIVR_RELEASE_URL="https://cdn.jsdelivr.net/gh/$REPO_SLUG@v$QDP_VERSION/dist/qdpanel-full.tar.gz"
 
 INSTALL_DIR="${QDP_INSTALL_DIR:-/opt/qdpanel}"
@@ -186,15 +188,15 @@ verify_payload() {
 
 download_payload() {
     target="/tmp/qdpanel-full.tar.gz"
-    urls="${QDP_MIRROR:-$JSDELIVR_RELEASE_URL $GITEE_RELEASE_URL $RELEASE_URL}"
+    urls="${QDP_MIRROR:-$GITEE_RELEASE_URL $JSDELIVR_RELEASE_URL $GCORE_RELEASE_URL $RELEASE_URL}"
     for u in $urls; do
         rm -f "$target"
         log "尝试下载：$u"
         if need_cmd curl; then
-            curl -fL --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 600 \
+            curl -fL --http1.1 --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 600 \
                 -o "$target" "$u" >/dev/null 2>&1 || true
         elif need_cmd wget; then
-            wget -q --tries=3 --timeout=60 -O "$target" "$u" >/dev/null 2>&1 || true
+            wget --no-check-certificate -q --tries=3 --timeout=60 -O "$target" "$u" >/dev/null 2>&1 || true
         else
             return 1
         fi
@@ -203,7 +205,7 @@ download_payload() {
             printf '%s' "$target"
             return 0
         fi
-        warn "该源返回的文件不完整或不可用，尝试下一个"
+        warn "该源不可用（TLS 中断 / 403 / 文件不完整），尝试下一个"
     done
     return 1
 }
@@ -746,11 +748,11 @@ self_update() {
     step "更新脚本"
     tmp="/tmp/qdcop.sh.$$"
     ok_dl=1
-    for u in "${QDP_SCRIPT_URL:-$JSDELIVR_RAW_URL}" "$RAW_URL" "$GITEE_RAW_URL"; do
+    for u in "${QDP_SCRIPT_URL:-$GITEE_RAW_URL}" "$JSDELIVR_RAW_URL" "$GCORE_RAW_URL" "$RAW_URL"; do
         if need_cmd curl; then
-            curl -fsSL --max-time 60 -o "$tmp" "$u" && { ok_dl=0; break; }
+            curl -fsSL --http1.1 --max-time 60 -o "$tmp" "$u" && { ok_dl=0; break; }
         elif need_cmd wget; then
-            wget -q -O "$tmp" "$u" && { ok_dl=0; break; }
+            wget --no-check-certificate -q -O "$tmp" "$u" && { ok_dl=0; break; }
         else
             die "缺少 curl/wget"
         fi
@@ -767,14 +769,14 @@ self_update() {
 
 copy_script() {
     step "复制脚本"
-    printf '  在其他服务器上执行（CDN 最快）：\n\n'
-    printf '    curl -fsSL %s | sh\n\n' "$JSDELIVR_RAW_URL"
-    printf '  Gitee：\n\n'
+    printf '  在其他服务器上执行（按可用性排序）：\n\n'
     printf '    curl -fsSL %s | sh\n\n' "$GITEE_RAW_URL"
-    printf '  GitHub：\n\n'
+    printf '    curl -fsSL %s | sh\n\n' "$JSDELIVR_RAW_URL"
+    printf '    curl -fsSL %s | sh\n\n' "$GCORE_RAW_URL"
     printf '    curl -fsSL %s | sh\n\n' "$RAW_URL"
-    printf '  或手动复制：\n\n'
+    printf '  网络受限时可离线传输：\n\n'
     printf '    scp %s root@目标IP:/root/qdcop.sh\n' "$INSTALL_DIR/qdcop.sh"
+    printf '    scp qdpanel-full.tar.gz root@目标IP:/root/\n'
 }
 
 # ---------- 主流程 ----------
