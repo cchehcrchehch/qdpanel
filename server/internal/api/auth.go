@@ -1,0 +1,283 @@
+package api
+
+import (
+	"net"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+
+	"qdpanel/internal/auth"
+	"qdpanel/internal/kvstore"
+)
+
+var entryPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{4,32}$`)
+
+func (a *App) jwtSecret() []byte {
+	var secret string
+	a.store.View(func(s *kvstore.State) { secret = s.JWTSecret })
+	return []byte(secret)
+}
+
+func bearerToken(r *http.Request) string {
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		return strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
+	}
+	return strings.TrimSpace(r.URL.Query().Get("token"))
+}
+
+func (a *App) requireAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token := bearerToken(r)
+		if token == "" {
+			fail(w, http.StatusUnauthorized, "未登录")
+			return
+		}
+		claims, err := auth.VerifyJWT(a.jwtSecret(), token)
+		if err != nil {
+			fail(w, http.StatusUnauthorized, "登录已失效，请重新登录")
+			return
+		}
+		r.Header.Set("X-Qd-User", claims.Sub)
+		next(w, r)
+	}
+}
+
+type loginRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
+	var req loginRequest
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	ip := clientIP(r)
+	if a.login.blocked(ip) {
+		fail(w, http.StatusTooManyRequests, "登录失败次数过多，请 5 分钟后再试")
+		return
+	}
+	var user *kvstore.User
+	a.store.View(func(s *kvstore.State) {
+		if u, ok := s.Users[req.Username]; ok {
+			cp := *u
+			user = &cp
+		}
+	})
+	if user == nil || !auth.VerifyPassword(req.Password, user.Password) {
+		a.login.failure(ip)
+		fail(w, http.StatusUnauthorized, "用户名或密码错误")
+		return
+	}
+	a.login.reset(ip)
+	now := time.Now().Unix()
+	a.store.Update(func(s *kvstore.State) error {
+		if u, ok := s.Users[req.Username]; ok {
+			u.LastLogin = now
+		}
+		return nil
+	})
+	token := auth.SignJWT(a.jwtSecret(), auth.Claims{Sub: user.Username, Role: user.Role})
+	ok(w, map[string]any{
+		"token": token,
+		"user":  map[string]any{"username": user.Username, "role": user.Role, "last_login": now},
+	})
+}
+
+func (a *App) handleLogout(w http.ResponseWriter, r *http.Request) {
+	ok(w, nil)
+}
+
+func (a *App) handleMe(w http.ResponseWriter, r *http.Request) {
+	username := r.Header.Get("X-Qd-User")
+	var user kvstore.User
+	a.store.View(func(s *kvstore.State) {
+		if u, ok := s.Users[username]; ok {
+			user = *u
+		}
+	})
+	var entry string
+	a.store.View(func(s *kvstore.State) { entry = s.Settings.SecurityEntry })
+	ok(w, map[string]any{
+		"username":    user.Username,
+		"role":        user.Role,
+		"last_login":  user.LastLogin,
+		"security_entry": entry,
+		"version":     Version,
+	})
+}
+
+type passwordRequest struct {
+	OldPassword string `json:"old_password"`
+	NewPassword string `json:"new_password"`
+}
+
+func (a *App) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+	var req passwordRequest
+	if err := decode(r, &req); err != nil || req.NewPassword == "" {
+		fail(w, http.StatusBadRequest, "参数不完整")
+		return
+	}
+	if len(req.NewPassword) < 6 {
+		fail(w, http.StatusBadRequest, "新密码至少 6 位")
+		return
+	}
+	username := r.Header.Get("X-Qd-User")
+	var okOld bool
+	a.store.View(func(s *kvstore.State) {
+		if u, exists := s.Users[username]; exists {
+			okOld = auth.VerifyPassword(req.OldPassword, u.Password)
+		}
+	})
+	if !okOld {
+		fail(w, http.StatusBadRequest, "原密码错误")
+		return
+	}
+	a.store.Update(func(s *kvstore.State) error {
+		if u, exists := s.Users[username]; exists {
+			u.Password = auth.HashPassword(req.NewPassword)
+		}
+		return nil
+	})
+	ok(w, nil)
+}
+
+func (a *App) handleGetSettings(w http.ResponseWriter, r *http.Request) {
+	var s kvstore.Setting
+	a.store.View(func(st *kvstore.State) { s = st.Settings })
+	ok(w, s)
+}
+
+type settingsRequest struct {
+	kvstore.Setting
+	NewEntry string `json:"new_entry"`
+}
+
+func (a *App) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
+	var req settingsRequest
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if req.NewEntry != "" && !entryPattern.MatchString(req.NewEntry) {
+		fail(w, http.StatusBadRequest, "安全入口仅支持 4-32 位字母、数字、下划线和中划线")
+		return
+	}
+	err := a.store.Update(func(st *kvstore.State) error {
+		if req.NewEntry != "" {
+			st.Settings.SecurityEntry = req.NewEntry
+		}
+		if req.PanelTitle != "" {
+			st.Settings.PanelTitle = req.PanelTitle
+		}
+		if req.Theme != "" {
+			st.Settings.Theme = req.Theme
+		}
+		if req.Language != "" {
+			st.Settings.Language = req.Language
+		}
+		st.Settings.AutoStart = req.AutoStart
+		st.Settings.Developer = req.Developer
+		if req.MonitorDays > 0 {
+			st.Settings.MonitorDays = req.MonitorDays
+		}
+		if req.SSHPort > 0 {
+			st.Settings.SSHPort = req.SSHPort
+		}
+		if req.TimeZone != "" {
+			st.Settings.TimeZone = req.TimeZone
+		}
+		return nil
+	})
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "保存失败")
+		return
+	}
+	a.handleGetSettings(w, r)
+}
+
+func (a *App) handleUsers(w http.ResponseWriter, r *http.Request) {
+	type userView struct {
+		Username  string `json:"username"`
+		Role      string `json:"role"`
+		CreatedAt int64  `json:"created_at"`
+		LastLogin int64  `json:"last_login"`
+	}
+	var list []userView
+	a.store.View(func(s *kvstore.State) {
+		for _, u := range s.Users {
+			list = append(list, userView{Username: u.Username, Role: u.Role, CreatedAt: u.CreatedAt, LastLogin: u.LastLogin})
+		}
+	})
+	ok(w, list)
+}
+
+type createUserRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+	Role     string `json:"role"`
+}
+
+func (a *App) handleCreateUser(w http.ResponseWriter, r *http.Request) {
+	var req createUserRequest
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if len(req.Username) < 3 || len(req.Password) < 6 {
+		fail(w, http.StatusBadRequest, "用户名至少 3 位，密码至少 6 位")
+		return
+	}
+	if req.Role == "" {
+		req.Role = "user"
+	}
+	var exists bool
+	a.store.Update(func(s *kvstore.State) error {
+		if _, found := s.Users[req.Username]; found {
+			exists = true
+			return nil
+		}
+		s.Users[req.Username] = &kvstore.User{
+			Username: req.Username, Password: auth.HashPassword(req.Password),
+			Role: req.Role, CreatedAt: time.Now().Unix(),
+		}
+		return nil
+	})
+	if exists {
+		fail(w, http.StatusConflict, "用户已存在")
+		return
+	}
+	ok(w, nil)
+}
+
+func (a *App) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if name == r.Header.Get("X-Qd-User") {
+		fail(w, http.StatusBadRequest, "不能删除当前登录账户")
+		return
+	}
+	var missing bool
+	a.store.Update(func(s *kvstore.State) error {
+		if _, found := s.Users[name]; !found {
+			missing = true
+			return nil
+		}
+		delete(s.Users, name)
+		return nil
+	})
+	if missing {
+		fail(w, http.StatusNotFound, "用户不存在")
+		return
+	}
+	ok(w, nil)
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}

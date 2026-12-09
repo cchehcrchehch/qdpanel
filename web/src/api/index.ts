@@ -1,0 +1,194 @@
+import { http } from './http'
+
+export interface Overview {
+  cpu: { usage: number; available?: boolean; cores: number; model: string; load: number[]; temp: number; arch: string }
+  mem: { total: number; used: number; free: number; available: number; cached: number; usage: number; swap_total: number; swap_used: number }
+  disks: Array<{ mount: string; fs_type: string; total: number; used: number; free: number; usage: number }>
+  net: { rx_bytes: number; tx_bytes: number; rx_speed: number; tx_speed: number; link_up: boolean; available?: boolean }
+  gpus: Array<{ name: string; vendor: string; driver: string; mem_total: number; mem_used: number; usage: number; temp: number }>
+  hostname: string
+  os: string
+  kernel: string
+  uptime: number
+  time: number
+}
+
+export interface Feature {
+  key: string
+  name: string
+  group: string
+  optional: boolean
+  compatible: boolean
+  installed: boolean
+  version: string
+  reason: string
+  install_cmd: string
+  icon: string
+}
+
+export interface AppItem {
+  key: string
+  name: string
+  category: string
+  description: string
+  version: string
+  size: string
+  icon: string
+  requires: string[] | null
+  install_cmd: string
+  homepage: string
+  tags: string[] | null
+  installed: boolean
+  compatible: boolean
+  state_reason: string
+}
+
+export interface MeshProvider {
+  key: string
+  name: string
+  description: string
+  binary: string
+  installed: boolean
+  running: boolean
+  version: string
+  install_cmd: string
+  docs: string
+}
+
+export interface ContainerItem {
+  id: string
+  name: string
+  image: string
+  state: string
+  status: string
+  ports: string
+  running_for: string
+  cpu: number
+  mem_usage: number
+  mem_limit: number
+  mem_percent: number
+  net_io: string
+  block_io: string
+  pids: number
+}
+
+export interface SiteItem {
+  id: string
+  name: string
+  domains: string[] | null
+  type: 'static' | 'proxy'
+  root: string
+  upstream: string
+  ssl: boolean
+  enabled: boolean
+  created_at: number
+  conf_path: string
+  has_conf: boolean
+}
+
+export interface NodeItem {
+  id: string
+  name: string
+  addr: string
+  group: string
+  note: string
+  created_at: number
+  online: boolean
+  rtt_ms: number
+}
+
+export interface FirewallRule {
+  id: string
+  chain: string
+  proto: string
+  port: string
+  source: string
+  target: string
+  comment: string
+  raw: string
+}
+
+export interface GuideStep {
+  key: string
+  title: string
+  desc: string
+  requires: string
+  done: boolean
+  optional: boolean
+}
+
+export interface Setting {
+  security_entry: string
+  panel_title: string
+  theme: string
+  language: string
+  listen_addr: string
+  auto_start: boolean
+  monitor_days: number
+  developer_mode: boolean
+  ssh_port: number
+  timezone: string
+}
+
+export const api = {
+  login: (username: string, password: string) =>
+    http.post<any, { token: string; user: { username: string; role: string } }>('/auth/login', { username, password }),
+  me: () => http.get<any, any>('/auth/me'),
+  logout: () => http.post('/auth/logout'),
+  changePassword: (old_password: string, new_password: string) =>
+    http.post<any, any>('/auth/password', { old_password, new_password }),
+
+  overview: () => http.get<any, Overview>('/system/overview'),
+  capabilities: () => http.get<any, { features: Feature[]; virtualized: boolean }>('/system/capabilities'),
+  systemInfo: () => http.get<any, any>('/system/info'),
+
+  dockerSummary: () => http.get<any, any>('/docker/summary'),
+  containers: () => http.get<any, { available: boolean; items: ContainerItem[] }>('/docker/containers'),
+  containerAction: (id: string, action: string) => http.post(`/docker/containers/${id}/${action}`),
+  containerLogs: (id: string, tail = 200) => http.get<any, { logs: string }>(`/docker/containers/${id}/logs`, { params: { tail } }),
+  images: () => http.get<any, { available: boolean; items: any[] }>('/docker/images'),
+  pullImage: (image: string) => http.post<any, any>('/docker/images/pull', { image }),
+
+  kvmList: () => http.get<any, any>('/kvm/vms'),
+  kvmAction: (name: string, action: string) => http.post(`/kvm/vms/${encodeURIComponent(name)}/${action}`),
+  kvmISO: () => http.get<any, { items: any[] }>('/kvm/iso'),
+  kvmSnapshots: (name: string) => http.get<any, { items: any[] }>('/kvm/snapshots', { params: { name } }),
+  kvmCreateSnapshot: (name: string, description: string) => http.post('/kvm/snapshots', { name, description }),
+  lxcList: () => http.get<any, any>('/lxc/containers'),
+
+  interfaces: () => http.get<any, { items: any[] }>('/net/interfaces'),
+  firewall: () => http.get<any, any>('/net/firewall'),
+  addFirewallRule: (payload: any) => http.post<any, any>('/net/firewall/rules', payload),
+  deleteFirewallRule: (raw: string) => http.delete<any, any>('/net/firewall/rules', { data: { raw } }),
+  forwards: () => http.get<any, { items: any[] }>('/net/forwards'),
+  addForward: (payload: any) => http.post<any, any>('/net/forwards', payload),
+  deleteForward: (id: string) => http.delete(`/net/forwards/${id}`),
+  meshProviders: () => http.get<any, { items: MeshProvider[] }>('/net/mesh/providers'),
+  meshAction: (key: string, action: 'start' | 'stop') => http.post<any, any>(`/net/mesh/${key}/${action}`),
+  frp: () => http.get<any, any>('/net/frp'),
+
+  nginx: () => http.get<any, any>('/web/nginx'),
+  nginxReload: () => http.post<any, any>('/web/nginx/reload'),
+  sites: () => http.get<any, { items: SiteItem[]; nginx: any }>('/web/sites'),
+  createSite: (payload: any) => http.post<any, any>('/web/sites', payload),
+  deleteSite: (id: string) => http.delete(`/web/sites/${id}`),
+  toggleSite: (id: string) => http.post(`/web/sites/${id}/toggle`),
+
+  apps: () => http.get<any, { items: AppItem[] }>('/apps'),
+  installApp: (key: string) => http.post<any, any>('/apps/install', { key }),
+  appTask: (id: string) => http.get<any, any>(`/apps/tasks/${id}`),
+
+  nodes: () => http.get<any, { items: NodeItem[] }>('/nodes'),
+  createNode: (payload: any) => http.post<any, any>('/nodes', payload),
+  deleteNode: (id: string) => http.delete(`/nodes/${id}`),
+  probeNode: (id: string) => http.post<any, any>(`/nodes/${id}/probe`),
+
+  settings: () => http.get<any, Setting>('/settings'),
+  updateSettings: (payload: any) => http.put<any, Setting>('/settings', payload),
+  users: () => http.get<any, any[]>('/users'),
+  createUser: (payload: any) => http.post('/users', payload),
+  deleteUser: (name: string) => http.delete(`/users/${encodeURIComponent(name)}`),
+
+  guide: () => http.get<any, { steps: GuideStep[]; completed: number; total: number }>('/guide'),
+  completeGuide: (key: string) => http.put('/guide', { key })
+}

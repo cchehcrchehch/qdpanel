@@ -1,0 +1,146 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"time"
+
+	"qdpanel/internal/auth"
+	"qdpanel/internal/kvstore"
+)
+
+func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
+	ok(w, a.mon.Collect())
+}
+
+func (a *App) handleCapabilities(w http.ResponseWriter, r *http.Request) {
+	ok(w, map[string]any{
+		"features":    a.caps.All(),
+		"virtualized": a.caps.Virtualized(),
+	})
+}
+
+func (a *App) handleSystemInfo(w http.ResponseWriter, r *http.Request) {
+	ov := a.mon.Collect()
+	var setting kvstore.Setting
+	a.store.View(func(s *kvstore.State) { setting = s.Settings })
+	ok(w, map[string]any{
+		"hostname":   ov.Hostname,
+		"os":         ov.OS,
+		"kernel":     ov.Kernel,
+		"arch":       ov.CPU.Arch,
+		"version":    Version,
+		"listen":     a.cfg.Addr,
+		"data_dir":   a.cfg.DataDir,
+		"panel_title": setting.PanelTitle,
+		"security_entry": setting.SecurityEntry,
+	})
+}
+
+func (a *App) handleStream(w http.ResponseWriter, r *http.Request) {
+	token := bearerToken(r)
+	if token == "" {
+		fail(w, http.StatusUnauthorized, "未登录")
+		return
+	}
+	if _, err := auth.VerifyJWT(a.jwtSecret(), token); err != nil {
+		fail(w, http.StatusUnauthorized, "登录已失效")
+		return
+	}
+	flusher, canFlush := w.(http.Flusher)
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	if canFlush {
+		flusher.Flush()
+	}
+
+	send := func() bool {
+		data, err := json.Marshal(a.mon.Collect())
+		if err != nil {
+			return true
+		}
+		if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
+			return false
+		}
+		if canFlush {
+			flusher.Flush()
+		}
+		return true
+	}
+	if !send() {
+		return
+	}
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+			if !send() {
+				return
+			}
+		}
+	}
+}
+
+type guideStep struct {
+	Key      string `json:"key"`
+	Title    string `json:"title"`
+	Desc     string `json:"desc"`
+	Requires string `json:"requires"`
+	Done     bool   `json:"done"`
+	Optional bool   `json:"optional"`
+}
+
+func (a *App) handleGuide(w http.ResponseWriter, r *http.Request) {
+	var done map[string]bool
+	var settings kvstore.Setting
+	a.store.View(func(s *kvstore.State) {
+		done = map[string]bool{}
+		for k, v := range s.Guide {
+			done[k] = v
+		}
+		settings = s.Settings
+	})
+	installed := map[string]bool{}
+	for _, f := range a.caps.All() {
+		installed[f.Key] = f.Installed && f.Compatible
+	}
+	steps := []guideStep{
+		{Key: "security_entry", Title: "设置安全入口", Desc: "面板对外访问路径需自定义，避免被扫描", Done: settings.SecurityEntry != "", Optional: false},
+		{Key: "web", Title: "Web 服务校验", Desc: "安装 Nginx 并创建站点，启用网站与反向代理", Requires: "nginx", Done: installed["nginx"] || done["web"], Optional: true},
+		{Key: "docker", Title: "Docker 容器", Desc: "容器运行时为选装项，安装后自动启用容器管理", Requires: "docker", Done: installed["docker"] || done["docker"], Optional: true},
+		{Key: "kvm", Title: "KVM 虚拟机", Desc: "仅兼容虚拟化平台可见，不兼容时自动隐藏", Requires: "kvm", Done: installed["kvm"] || done["kvm"], Optional: true},
+		{Key: "mesh", Title: "异地组网", Desc: "可选内置中继、MeshLink、EasyTier 或 FRP", Requires: "meshlink", Done: installed["meshlink"] || installed["easytier"] || done["mesh"], Optional: true},
+		{Key: "nodes", Title: "添加服务器到数据中心", Desc: "多节点统一管理，支持本地与异地集群", Done: done["nodes"], Optional: true},
+	}
+	completed := 0
+	for _, s := range steps {
+		if s.Done {
+			completed++
+		}
+	}
+	ok(w, map[string]any{"steps": steps, "completed": completed, "total": len(steps)})
+}
+
+type guideRequest struct {
+	Key string `json:"key"`
+}
+
+func (a *App) handleUpdateGuide(w http.ResponseWriter, r *http.Request) {
+	var req guideRequest
+	if err := decode(r, &req); err != nil || req.Key == "" {
+		fail(w, http.StatusBadRequest, "参数错误")
+		return
+	}
+	a.store.Update(func(s *kvstore.State) error {
+		s.Guide[req.Key] = true
+		return nil
+	})
+	ok(w, nil)
+}

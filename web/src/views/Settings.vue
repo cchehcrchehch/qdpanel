@@ -1,0 +1,227 @@
+<template>
+  <div class="qd-page">
+    <div class="qd-page-head">
+      <div>
+        <h2>设置</h2>
+        <p>面板个性化、安全入口与账户配置</p>
+      </div>
+    </div>
+
+    <el-tabs v-model="tab" class="tabs">
+      <el-tab-pane label="常规" name="general">
+        <div class="qd-card form-card">
+          <el-form :model="form" label-width="120px">
+            <el-form-item label="面板标题">
+              <el-input v-model="form.panel_title" />
+            </el-form-item>
+            <el-form-item label="监控保留天数">
+              <el-input-number v-model="form.monitor_days" :min="1" :max="90" />
+            </el-form-item>
+            <el-form-item label="开机自启">
+              <el-switch v-model="form.auto_start" />
+              <span class="hint">需要系统服务托管时生效</span>
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" @click="save">保存设置</el-button>
+            </el-form-item>
+          </el-form>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="安全入口" name="entry">
+        <div class="qd-card form-card">
+          <p class="tip">
+            安全入口是面板的访问路径前缀。启用后，未携带入口的请求将返回 404。设置后需要重新通过新地址访问面板。
+          </p>
+          <el-form label-width="120px">
+            <el-form-item label="当前入口">
+              <code class="qd-mono">{{ form.security_entry ? '/' + form.security_entry : '未设置' }}</code>
+            </el-form-item>
+            <el-form-item label="新入口">
+              <el-input v-model="newEntry" placeholder="例如 qd-8f3ac1，仅支持字母、数字、下划线、中划线" />
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" @click="saveEntry">保存入口</el-button>
+              <el-button v-if="form.security_entry" @click="clearEntry">取消入口限制</el-button>
+            </el-form-item>
+          </el-form>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="账户" name="account">
+        <div class="qd-card form-card">
+          <el-form label-width="120px">
+            <el-form-item label="当前账户">
+              <span>{{ auth.user?.username }}</span>
+            </el-form-item>
+            <el-form-item label="原密码">
+              <el-input v-model="pwd.old" type="password" show-password />
+            </el-form-item>
+            <el-form-item label="新密码">
+              <el-input v-model="pwd.new1" type="password" show-password />
+            </el-form-item>
+            <el-form-item label="确认新密码">
+              <el-input v-model="pwd.new2" type="password" show-password />
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" @click="changePassword">修改密码</el-button>
+            </el-form-item>
+          </el-form>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="个性化" name="appearance">
+        <div class="qd-card form-card">
+          <el-form :model="form" label-width="120px">
+            <el-form-item label="主题">
+              <el-radio-group v-model="form.theme">
+                <el-radio-button label="dark">深色</el-radio-button>
+                <el-radio-button label="light" disabled>浅色（开发中）</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+            <el-form-item label="界面语言">
+              <el-select v-model="form.language" style="width: 200px">
+                <el-option label="简体中文" value="zh-CN" />
+                <el-option label="English" value="en-US" />
+              </el-select>
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" @click="save">保存设置</el-button>
+            </el-form-item>
+          </el-form>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="专业设置" name="advanced">
+        <div class="qd-card form-card">
+          <el-form :model="form" label-width="120px">
+            <el-form-item label="开发者模式">
+              <el-switch v-model="form.developer_mode" />
+              <span class="hint">显示接口原始响应与调试信息</span>
+            </el-form-item>
+            <el-form-item label="SSH 端口">
+              <el-input-number v-model="form.ssh_port" :min="1" :max="65535" />
+            </el-form-item>
+            <el-form-item label="时区">
+              <el-input v-model="form.timezone" />
+            </el-form-item>
+            <el-form-item label="面板版本">
+              <code class="qd-mono">v{{ auth.user?.version || '1.0.0' }}</code>
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" @click="save">保存设置</el-button>
+            </el-form-item>
+          </el-form>
+        </div>
+      </el-tab-pane>
+    </el-tabs>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, reactive, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { api, type Setting } from '@/api'
+import { basePath } from '@/api/http'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
+const tab = ref('general')
+const newEntry = ref('')
+const form = reactive<Setting>({
+  security_entry: '',
+  panel_title: 'QdPanel',
+  theme: 'dark',
+  language: 'zh-CN',
+  listen_addr: '',
+  auto_start: false,
+  monitor_days: 7,
+  developer_mode: false,
+  ssh_port: 22,
+  timezone: 'Asia/Shanghai'
+})
+const pwd = reactive({ old: '', new1: '', new2: '' })
+
+async function load() {
+  const st = await api.settings()
+  Object.assign(form, st)
+}
+
+async function save() {
+  try {
+    const st = await api.updateSettings({ ...form })
+    Object.assign(form, st)
+    ElMessage.success('设置已保存')
+  } catch {}
+}
+
+async function saveEntry() {
+  const entry = newEntry.value.trim()
+  if (!/^[a-zA-Z0-9_-]{4,32}$/.test(entry)) {
+    ElMessage.warning('入口仅支持 4-32 位字母、数字、下划线和中划线')
+    return
+  }
+  try {
+    await api.updateSettings({ ...form, new_entry: entry })
+    const url = `${location.origin}${basePath()}${entry}/`
+    ElMessage.success('入口已更新，即将跳转')
+    setTimeout(() => {
+      location.href = url
+    }, 1200)
+  } catch {}
+}
+
+async function clearEntry() {
+  try {
+    await api.updateSettings({ ...form, new_entry: '' })
+    ElMessage.info('已取消入口限制，请通过根路径访问')
+    load()
+  } catch {}
+}
+
+async function changePassword() {
+  if (!pwd.old || !pwd.new1) {
+    ElMessage.warning('请填写原密码与新密码')
+    return
+  }
+  if (pwd.new1 !== pwd.new2) {
+    ElMessage.warning('两次输入的新密码不一致')
+    return
+  }
+  try {
+    await api.changePassword(pwd.old, pwd.new1)
+    ElMessage.success('密码已修改')
+    pwd.old = ''
+    pwd.new1 = ''
+    pwd.new2 = ''
+  } catch {}
+}
+
+onMounted(load)
+</script>
+
+<style scoped lang="scss">
+.form-card {
+  max-width: 720px;
+}
+
+.tip {
+  margin: 0 0 18px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--qd-text-dim);
+}
+
+.hint {
+  margin-left: 12px;
+  font-size: 12px;
+  color: var(--qd-text-mute);
+}
+
+code {
+  font-size: 12.5px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.05);
+}
+</style>
