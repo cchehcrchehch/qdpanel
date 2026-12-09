@@ -30,7 +30,7 @@
 
 set -eu
 
-QDP_VERSION="1.3.6"
+QDP_VERSION="1.3.7"
 REPO_SLUG="cchehcrchehch/qdpanel"
 GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
@@ -1315,12 +1315,41 @@ self_update() {
         warn "下载失败，尝试下一个源：$u"
     done
     [ "$ok_dl" = "0" ] || die "下载脚本失败"
-    head -n 3 "$tmp" | grep -q 'QdPanel' || die "下载到的不是脚本内容，已放弃更新"
+    head -n 5 "$tmp" | grep -q 'QdPanel' || die "下载到的不是脚本内容，已放弃更新"
     sh -n "$tmp" || die "下载的脚本语法校验失败，已放弃更新"
-    cp "$tmp" "$INSTALL_DIR/qdcop.sh"
-    chmod 755 "$INSTALL_DIR/qdcop.sh"
+
+    new_ver=$(sed -n 's/^QDP_VERSION="\([^"]*\)".*/\1/p' "$tmp" | head -n 1)
+    updated=0
+
+    # 1) 更新安装目录副本
+    if [ -d "$INSTALL_DIR" ]; then
+        if cp "$tmp" "$INSTALL_DIR/qdcop.sh" 2>/dev/null; then
+            chmod 755 "$INSTALL_DIR/qdcop.sh" 2>/dev/null || true
+            updated=1
+        fi
+    fi
+
+    # 2) 更新当前运行的脚本自身
+    self_path="$0"
+    if [ -f "$self_path" ] && [ ! -L "$self_path" ]; then
+        if cp "$tmp" "$self_path" 2>/dev/null; then
+            chmod 755 "$self_path" 2>/dev/null || true
+            updated=1
+        fi
+    fi
+
     rm -f "$tmp"
-    ok "脚本已更新到 $INSTALL_DIR/qdcop.sh"
+    if [ "$updated" = "1" ]; then
+        if [ -n "$new_ver" ]; then
+            ok "脚本已更新到 v$new_ver（当前运行 v$QDP_VERSION）"
+        else
+            ok "脚本已更新"
+        fi
+        printf '  重新执行以使用新版本：sh %s\n' "$self_path"
+    else
+        warn "无法写入脚本文件（权限不足）"
+        printf '  手动更新：curl -fsSL %s -o /opt/qdpanel/qdcop.sh\n' "$GITEE_RAW_URL"
+    fi
 }
 
 copy_script() {
