@@ -95,6 +95,10 @@
       <el-tab-pane label="专业设置" name="advanced">
         <div class="qd-card form-card">
           <el-form :model="form" label-width="120px">
+            <el-form-item label="专业模式">
+              <el-switch v-model="form.pro_mode" />
+              <span class="hint">开启后显示数据中心与面板子账户管理</span>
+            </el-form-item>
             <el-form-item label="开发者模式">
               <el-switch v-model="form.developer_mode" />
               <span class="hint">显示接口原始响应与调试信息</span>
@@ -124,8 +128,10 @@ import { ElMessage } from 'element-plus'
 import { api, type Setting } from '@/api'
 import { basePath } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
+import { useAppStore } from '@/stores/app'
 
 const auth = useAuthStore()
+const app = useAppStore()
 const tab = ref('general')
 const newEntry = ref('')
 const form = reactive<Setting>({
@@ -137,6 +143,7 @@ const form = reactive<Setting>({
   auto_start: false,
   monitor_days: 7,
   developer_mode: false,
+  pro_mode: false,
   ssh_port: 22,
   timezone: 'Asia/Shanghai'
 })
@@ -151,6 +158,7 @@ async function save() {
   try {
     const st = await api.updateSettings({ ...form })
     Object.assign(form, st)
+    if (app.settings) app.settings = { ...st }
     ElMessage.success('设置已保存')
   } catch {}
 }

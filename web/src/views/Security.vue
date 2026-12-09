@@ -51,9 +51,9 @@
       </div>
     </div>
 
-    <div class="qd-card">
+    <div v-if="app.proMode" class="qd-card">
       <div class="qd-card-title">
-        <h3>账户</h3>
+        <h3>面板子账户</h3>
         <el-button size="small" @click="openCreate">新建用户</el-button>
       </div>
       <el-table :data="users" size="small">
@@ -74,6 +74,12 @@
           </template>
         </el-table-column>
       </el-table>
+    </div>
+
+    <div v-else class="qd-card">
+      <div class="qd-card-title"><h3>面板子账户</h3></div>
+      <p class="desc">面板子账户管理仅在专业模式下可用。到「设置 → 专业设置」开启专业模式后即可创建与管理子账户。</p>
+      <router-link to="/settings"><el-button size="small">前往设置</el-button></router-link>
     </div>
 
     <el-dialog v-model="dialogVisible" title="新建用户" width="440px">

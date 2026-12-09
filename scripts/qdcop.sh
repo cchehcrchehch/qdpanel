@@ -1,11 +1,16 @@
 #!/bin/sh
 # QdPanel 安装与管理脚本
 #
-#   CDN（推荐）：curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.2/scripts/qdcop.sh | sh
+#   CDN（推荐）：curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.4/scripts/qdcop.sh | sh
 #   Gitee（公开后）：curl -fsSL https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
 #   GitHub：     curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/qdcop.sh | sh
 #
 # 用法：sh qdcop.sh [命令]
+#   不带参数：显示管理菜单（安装、更新、组件、数据中心、服务控制等）
+#   脚本为选择型：安装时先选择面板本体与要安装的组件，不会静默全装
+#   自动化可用：QDP_ASSUME_YES=1 QDP_COMPONENTS="0 4" sh qdcop.sh install
+#
+# 命令：
 #   install           交互式安装向导（默认）
 #   info              查看面板信息
 #   tools             安装常用 Linux 工具
@@ -14,6 +19,7 @@
 #   self-update       仅更新脚本自身
 #   copy              输出复制到其他服务器的命令
 #   start | stop | restart | status
+#   components        选择安装可选组件
 #   reset-password <新密码>
 #   uninstall
 #
@@ -24,7 +30,7 @@
 
 set -eu
 
-QDP_VERSION="1.0.2"
+QDP_VERSION="1.0.4"
 REPO_SLUG="cchehcrchehch/qdpanel"
 GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
@@ -203,7 +209,7 @@ download_payload() {
 }
 
 install_panel() {
-    step "3/7 安装 QdPanel 面板"
+    step "4/7 部署 QdPanel 面板"
     mkdir -p "$INSTALL_DIR" "$DATA_DIR"
 
     payload=""
@@ -455,9 +461,138 @@ show_panel_info() {
     printf '  管理脚本  %s\n' "$INSTALL_DIR/qdcop.sh"
 }
 
+# ---------- 组件选择 ----------
+kvm_compatible() {
+    [ -r /dev/kvm ] || return 1
+    grep -qE 'vmx|svm|(^Features.*(kvm|hyp))' /proc/cpuinfo 2>/dev/null || return 1
+    return 0
+}
+
+lxc_compatible() {
+    [ -f /.dockerenv ] && return 1
+    [ -f /run/.containerenv ] && return 1
+    if grep -qaE 'docker|lxc|kubepods|containerd' /proc/1/cgroup 2>/dev/null; then
+        return 1
+    fi
+    return 0
+}
+
+install_docker() {
+    case "$(detect_pm)" in
+        apk) pkg_install docker ;; 
+        apt) pkg_install docker.io ;; 
+        dnf|yum|pacman) pkg_install docker ;; 
+        *) return 1 ;; 
+    esac && {
+        (systemctl enable --now docker >/dev/null 2>&1 || rc-update add docker default >/dev/null 2>&1 || true)
+        ok "Docker 已安装"
+    }
+}
+
+install_kvm() {
+    case "$(uname -m)" in
+        x86_64|amd64) qemupkg="qemu-system-x86_64" ;;
+        aarch64|arm64) qemupkg="qemu-system-aarch64" ;;
+        *) qemupkg="qemu-img" ;;
+    esac
+    case "$(detect_pm)" in
+        apk) pkg_install libvirt-daemon qemu-img libvirt-client "$qemupkg" ;; 
+        apt) pkg_install qemu-kvm libvirt-daemon-system libvirt-clients virtinst ;; 
+        dnf|yum) pkg_install qemu-kvm libvirt virt-install ;; 
+        pacman) pkg_install libvirt qemu-full virt-install ;; 
+        *) return 1 ;; 
+    esac && {
+        (systemctl enable --now libvirtd >/dev/null 2>&1 || rc-update add libvirtd default >/dev/null 2>&1 || true)
+        ok "KVM / libvirt 已安装"
+    }
+}
+
+install_lxc() {
+    case "$(detect_pm)" in
+        apk) pkg_install lxc lxc-templates ;; 
+        apt) pkg_install lxc ;; 
+        dnf|yum) pkg_install lxc lxc-templates ;; 
+        *) return 1 ;; 
+    esac && ok "LXC 已安装"
+}
+
+install_nginx() {
+    case "$(detect_pm)" in
+        apk) pkg_install nginx ;; 
+        apt) pkg_install nginx ;; 
+        dnf|yum) pkg_install nginx ;; 
+        pacman) pkg_install nginx ;; 
+        *) return 1 ;; 
+    esac && ok "Nginx 已安装"
+}
+
+install_mesh_note() {
+    case "$1" in
+        5) log "MeshLink 属于面板内置组件，请登录面板 → 应用市场安装" ;; 
+        6) log "EasyTier 属于面板内置组件，请登录面板 → 应用市场安装" ;; 
+        7) log "FRP 属于面板内置组件，请登录面板 → 应用市场安装" ;; 
+    esac
+}
+
+# 选择项：0 面板本体，1-8 组件，9 全部跳过
+CHOSEN=""
+
+choose_components() {
+    step "3/7 选择安装内容（直接回车默认仅安装面板本体）"
+    printf '   0) QdPanel 面板本体\n'
+    printf '   1) Docker 容器运行时\n'
+    if kvm_compatible; then
+        printf '   2) KVM / libvirt 虚拟机\n'
+    fi
+    if lxc_compatible; then
+        printf '   3) LXC 容器\n'
+    fi
+    printf '   4) Nginx Web 服务\n'
+    printf '   5) 异地组网 MeshLink（面板内安装）\n'
+    printf '   6) 异地组网 EasyTier（面板内安装）\n'
+    printf '   7) FRP 中转（面板内安装）\n'
+    printf '   8) 常用 Linux 工具\n'
+    printf '   9) 全部跳过\n'
+    sel=$(ask_value "请输入编号（空格或逗号分隔）" "${QDP_COMPONENTS:-0}")
+    sel=$(printf '%s' "$sel" | tr ',' ' ')
+    [ -z "$sel" ] && sel="0"
+    CHOSEN="$sel"
+    log "已选择：$CHOSEN"
+}
+
+has_choice() {
+    for c in $CHOSEN; do
+        [ "$c" = "$1" ] && return 0
+    done
+    return 1
+}
+
+apply_components() {
+    step "5/7 安装所选组件"
+    if has_choice 9; then
+        log "已选择全部跳过"
+        return 0
+    fi
+    done_any=0
+    for n in $CHOSEN; do
+        case "$n" in
+            0) ;;
+            1) install_docker || warn "Docker 安装失败，请检查源"; done_any=1 ;;
+            2) if kvm_compatible; then install_kvm || warn "KVM 安装失败"; else warn "当前平台不支持 KVM（无 /dev/kvm 或未开启虚拟化），已自动忽略"; fi; done_any=1 ;;
+            3) if lxc_compatible; then install_lxc || warn "LXC 安装失败"; else warn "面板运行在容器环境，无法安装 LXC，已自动忽略"; fi; done_any=1 ;;
+            4) install_nginx || warn "Nginx 安装失败"; done_any=1 ;;
+            5|6|7) install_mesh_note "$n"; done_any=1 ;;
+            8) install_common_tools; done_any=1 ;;
+            *) warn "未知选项：$n" ;;
+        esac
+    done
+    [ "$done_any" = "0" ] && log "未选择额外组件，可随时执行 qd components 补装"
+    return 0
+}
+
 # ---------- 常用工具 ----------
 install_common_tools() {
-    step "5/7 安装常用 Linux 工具"
+    step "安装常用 Linux 工具"
     pm=$(detect_pm)
     mapping=""
     case "$pm" in
@@ -538,6 +673,74 @@ add_to_datacenter() {
     printf '    模式  本地/多地数据中心统一管理\n'
 }
 
+# ---------- 交互菜单 ----------
+service_menu() {
+    printf '  1) 启动  2) 停止  3) 重启  4) 状态\n'
+    c=$(ask_value "请选择" "")
+    case "$c" in
+        1) require_root; start_panel ;;
+        2) require_root; service_stop; ok "已停止" ;;
+        3) require_root; service_stop; start_panel ;;
+        4) if service_running; then ok "运行中"; else warn "未运行"; fi ;;
+        *) warn "无效选项" ;;
+    esac
+}
+
+do_uninstall() {
+    require_root
+    service_stop
+    if [ -d /run/systemd/system ]; then
+        systemctl disable "$SERVICE_NAME" >/dev/null 2>&1 || true
+        rm -f "/etc/systemd/system/$SERVICE_NAME.service"
+        systemctl daemon-reload >/dev/null 2>&1 || true
+    fi
+    if [ -f "/etc/init.d/$SERVICE_NAME" ]; then
+        rc-update del "$SERVICE_NAME" default >/dev/null 2>&1 || true
+        rm -f "/etc/init.d/$SERVICE_NAME"
+    fi
+    rm -f /usr/local/bin/qd
+    rm -rf "$INSTALL_DIR"
+    ok "已卸载 QdPanel（含数据目录）"
+}
+
+main_menu() {
+    while :; do
+        printf '\n%s======== QdPanel 管理菜单 ========%s\n' "$c_info" "$c_off"
+        printf '   1) 安装 / 重新安装（含组件选择）\n'
+        printf '   2) 更新面板与脚本\n'
+        printf '   3) 查看面板信息\n'
+        printf '   4) 选择安装组件\n'
+        printf '   5) 加入数据中心群组\n'
+        printf '   6) 安装常用 Linux 工具\n'
+        printf '   7) 更新脚本自身\n'
+        printf '   8) 复制到其他服务器的命令\n'
+        printf '   9) 服务控制（启动/停止/重启/状态）\n'
+        printf '  10) 重置管理员密码\n'
+        printf '  11) 卸载\n'
+        printf '   0) 退出\n'
+        choice=$(ask_value "请选择" "")
+        case "$choice" in
+            1) do_install ;;
+            2) do_update ;;
+            3) show_panel_info ;;
+            4) require_root; choose_components; apply_components ;;
+            5) add_to_datacenter ;;
+            6) install_common_tools ;;
+            7) self_update ;;
+            8) copy_script ;;
+            9) service_menu ;;
+            10)
+                require_root
+                newpwd=$(ask_secret "新密码")
+                [ -n "$newpwd" ] && "$BIN" -data "$DATA_DIR" -reset-password "$newpwd"
+                ;;
+            11) if ask_yn "确认卸载面板及全部数据" n; then do_uninstall; fi ;;
+            0|"") log "退出"; break ;;
+            *) warn "无效选项：$choice" ;;
+        esac
+    done
+}
+
 # ---------- 脚本更新 / 复制 ----------
 self_update() {
     step "更新脚本"
@@ -580,24 +783,37 @@ do_install() {
     log "QdPanel $QDP_VERSION 安装向导（端口 $PORT，目录 $INSTALL_DIR）"
     update_index
     install_base_tools
-    install_panel
-    setup_service
-    start_panel
-    show_panel_info
-    install_common_tools
+    choose_components
+
+    if has_choice 9; then
+        warn "已选择全部跳过：不会部署面板，也不会安装任何组件"
+    elif has_choice 0; then
+        install_panel
+        setup_service
+        start_panel
+        show_panel_info
+    else
+        log "未选择面板本体，仅安装所选组件"
+    fi
+
+    apply_components
     add_to_datacenter
 
-    entry=$(security_entry)
-    url="http://$(detect_ip):$PORT/"
-    [ -n "$entry" ] && url="http://$(detect_ip):$PORT/$entry/"
     printf '\n'
     ok "安装完成"
-    printf '  面板地址  %s\n' "$url"
-    printf '  初始账户  admin / password（请登录后立即修改）\n'
-    printf '  下一步    登录后到「设置 → 安全入口」自定义访问路径\n'
-    printf '  管理命令  qd status | qd info | qd tools | qd node | qd update\n'
-    if [ ! -f "$DATA_DIR/state.json" ]; then
-        warn "首次启动尚未写入数据，稍等几秒后执行 qd info 查看初始密码"
+    if has_choice 0 && [ -f "$BIN" ]; then
+        entry=$(security_entry)
+        url="http://$(detect_ip):$PORT/"
+        [ -n "$entry" ] && url="http://$(detect_ip):$PORT/$entry/"
+        printf '  面板地址  %s\n' "$url"
+        printf '  初始账户  admin / password（请登录后立即修改）\n'
+        printf '  下一步    登录后到「设置 → 安全入口」自定义访问路径\n'
+        printf '  管理命令  输入 qd 打开菜单；或 qd info / qd components / qd update\n'
+    else
+        printf '  未部署面板：可随时执行 qd install 重新运行向导\n'
+    fi
+    if [ ! -f "$DATA_DIR/state.json" ] && [ -f "$BIN" ]; then
+        warn "首次启动尚未写入数据，稍等几秒后执行 qd info 查看初始信息"
     fi
 }
 
@@ -611,11 +827,26 @@ do_update() {
     show_panel_info
 }
 
-case "${1:-install}" in
+case "${1:-}" in
+    "")
+        if [ -c /dev/tty ]; then
+            main_menu
+        else
+            printf '检测到非交互环境，请指定子命令，例如：sh qdcop.sh install\n'
+            printf '自动化安装可设置 QDP_ASSUME_YES=1 QDP_COMPONENTS="0 4"\n'
+            exit 1
+        fi
+        ;;
+    menu)           main_menu ;;
     install)        do_install ;;
     update)         do_update ;;
     info)           show_panel_info ;;
     tools)          install_common_tools ;;
+    components)
+        require_root
+        choose_components
+        apply_components
+        ;;
     node)           add_to_datacenter ;;
     self-update)    self_update ;;
     copy)           copy_script ;;
@@ -634,25 +865,12 @@ case "${1:-install}" in
         ok "密码已重置"
         ;;
     uninstall)
-        require_root
-        service_stop
-        if [ -d /run/systemd/system ]; then
-            systemctl disable "$SERVICE_NAME" >/dev/null 2>&1 || true
-            rm -f "/etc/systemd/system/$SERVICE_NAME.service"
-            systemctl daemon-reload >/dev/null 2>&1 || true
-        fi
-        if [ -f "/etc/init.d/$SERVICE_NAME" ]; then
-            rc-update del "$SERVICE_NAME" default >/dev/null 2>&1 || true
-            rm -f "/etc/init.d/$SERVICE_NAME"
-        fi
-        rm -f /usr/local/bin/qd
-        rm -rf "$INSTALL_DIR"
-        ok "已卸载 QdPanel（含数据目录）"
+        do_uninstall
         ;;
     -h|--help|help)
         sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
         ;;
     *)
-        die "未知命令：$1（可用：install|update|info|tools|node|self-update|copy|start|stop|restart|status|reset-password|uninstall）"
+        die "未知命令：$1（可用：install|update|info|tools|components|node|self-update|copy|start|stop|restart|status|reset-password|uninstall）"
         ;;
 esac

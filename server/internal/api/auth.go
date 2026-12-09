@@ -180,6 +180,7 @@ func (a *App) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		st.Settings.AutoStart = req.AutoStart
 		st.Settings.Developer = req.Developer
+		st.Settings.ProMode = req.ProMode
 		if req.MonitorDays > 0 {
 			st.Settings.MonitorDays = req.MonitorDays
 		}

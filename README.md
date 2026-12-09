@@ -5,7 +5,7 @@
 后端为 Go 标准库实现（无任何第三方依赖），前端为 Vue 3 + Vite + TypeScript + Element Plus + ECharts，容器、虚拟机、组网等能力全部按需选装，不预装也不强依赖。
 
 - 发布包体积约 3.2 MB，后端二进制 5.8 MB，常驻内存约 30–50 MB
-- 一条命令完成安装：`curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.2/scripts/qdcop.sh | sh`
+- 一条命令打开管理菜单（选择型安装，不会静默全装）：`curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.4/scripts/qdcop.sh | sh`
 
 ## 仓库与下载源
 
@@ -13,8 +13,8 @@
 | --- | --- |
 | GitHub 源码 | https://github.com/cchehcrchehch/qdpanel |
 | Gitee 源码 | https://gitee.com/Sddccce/qdpanel |
-| CDN 脚本（推荐） | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.2/scripts/qdcop.sh |
-| CDN 安装包 | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.2/dist/qdpanel-full.tar.gz |
+| CDN 脚本（推荐） | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.4/scripts/qdcop.sh |
+| CDN 安装包 | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.4/dist/qdpanel-full.tar.gz |
 
 安装脚本会按「jsDelivr → Gitee → GitHub」依次尝试下载安装包，每个源下载后都会校验文件完整性，不可用则自动切换到下一源。也可用 `QDP_MIRROR` 指定自定义镜像。
 
@@ -32,7 +32,8 @@
 | 数据中心 | 多节点纳管、分组、在线探测与延迟 |
 | 终端 | WebSocket + PTY 的真实 Shell，支持尺寸自适应与 shell 回退 |
 | 安全 | 安全入口、登录失败锁定、账户管理 |
-| 设置 | 面板标题、安全入口、密码、主题语言、SSH 端口、时区 |
+| 设置 | 面板标题、安全入口、密码、主题语言、专业模式、SSH 端口、时区 |
+| 专业模式 | 开关在「设置 → 专业设置」，开启后才显示数据中心与面板子账户管理 |
 | 新手引导 | 初始化步骤进度，未完成项按需引导到对应模块 |
 
 ## 按需选装与能力探测
@@ -89,10 +90,16 @@ qdpanel/
 
 ```sh
 # CDN（推荐，国内外均可访问）
-curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.2/scripts/qdcop.sh | sh
+curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.4/scripts/qdcop.sh | sh
 
 # GitHub
 curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/qdcop.sh | sh
+```
+
+执行后先进入管理菜单，选 `1` 才开始安装；安装过程会列出面板本体与可选组件供勾选，不会静默全装。非交互场景可直接指定：
+
+```sh
+QDP_ASSUME_YES=1 QDP_COMPONENTS="0 4" sh qdcop.sh install   # 仅面板 + Nginx
 ```
 
 > Gitee 仓库暂未转为公开（受账号安全策略限制），其 `raw` 地址会返回 403，公开后可用：
@@ -110,9 +117,9 @@ qd reset-password <新密码>   # 忘记密码时可在服务器上重置
 
 1. 下载安装包并上传到服务器
 
-   - CDN：https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.2/dist/qdpanel-full.tar.gz
-   - GitHub：https://github.com/cchehcrchehch/qdpanel/releases/download/v1.0.2/qdpanel-full.tar.gz
-   - Gitee（公开后）：https://gitee.com/Sddccce/qdpanel/releases/download/v1.0.2/qdpanel-full.tar.gz
+   - CDN：https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.4/dist/qdpanel-full.tar.gz
+   - GitHub：https://github.com/cchehcrchehch/qdpanel/releases/download/v1.0.4/qdpanel-full.tar.gz
+   - Gitee（公开后）：https://gitee.com/Sddccce/qdpanel/releases/download/v1.0.4/qdpanel-full.tar.gz
 
 2. 解压后执行安装
 
@@ -158,10 +165,11 @@ go run . -addr 127.0.0.1:8090 -data /tmp/qdpanel-data
 
 ## 管理脚本
 
-脚本安装到 `/opt/qdpanel/qdcop.sh`，并软链为 `qd`。
+脚本安装到 `/opt/qdpanel/qdcop.sh`，并软链为 `qd`。直接输入 `qd` 会打开管理菜单；`curl | sh` 方式默认直接进入安装向导。
 
 | 命令 | 说明 |
 | --- | --- |
+| `qd` | 打开管理菜单 |
 | `qd install` | 交互式安装向导（默认） |
 | `qd info` | 查看地址、端口、数据目录、磁盘占用、运行内存、初始密码位置 |
 | `qd tools` | 安装常用 Linux 工具（htop、vim、git、jq、socat、net-tools、lsof、nftables） |

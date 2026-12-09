@@ -110,6 +110,7 @@ const menu = computed(() => {
       items: g.items.filter((item) => {
         if (item.path === '/vms') return app.compatible('kvm')
         if (item.path === '/lxc') return app.compatible('lxc')
+        if (item.path === '/nodes') return app.proMode
         return true
       })
     }))

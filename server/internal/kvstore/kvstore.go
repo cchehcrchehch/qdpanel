@@ -25,6 +25,7 @@ type Setting struct {
 	AutoStart     bool   `json:"auto_start"`
 	MonitorDays   int    `json:"monitor_days"`
 	Developer     bool   `json:"developer_mode"`
+	ProMode       bool   `json:"pro_mode"`
 	SSHPort       int    `json:"ssh_port"`
 	TimeZone      string `json:"timezone"`
 }

@@ -126,6 +126,7 @@ export interface Setting {
   auto_start: boolean
   monitor_days: number
   developer_mode: boolean
+  pro_mode: boolean
   ssh_port: number
   timezone: string
 }

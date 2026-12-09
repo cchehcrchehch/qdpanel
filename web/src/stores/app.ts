@@ -9,6 +9,7 @@ export const useAppStore = defineStore('app', {
     loaded: false
   }),
   getters: {
+    proMode: (state) => !!state.settings?.pro_mode,
     feature(): (key: string) => Feature | undefined {
       return (key: string) => this.features.find((f) => f.key === key)
     },
