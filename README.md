@@ -5,16 +5,18 @@
 后端为 Go 标准库实现（无任何第三方依赖），前端为 Vue 3 + Vite + TypeScript + Element Plus + ECharts，容器、虚拟机、组网等能力全部按需选装，不预装也不强依赖。
 
 - 发布包体积约 3.2 MB，后端二进制 5.8 MB，常驻内存约 30–50 MB
-- 一条命令完成安装（国内优先 Gitee 镜像）：`curl -fsSL https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh`
+- 一条命令完成安装：`curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.2/scripts/qdcop.sh | sh`
 
-## 仓库镜像
+## 仓库与下载源
 
-| 平台 | 地址 |
+| 用途 | 地址 |
 | --- | --- |
-| GitHub | https://github.com/cchehcrchehch/qdpanel |
-| Gitee（国内） | https://gitee.com/Sddccce/qdpanel |
+| GitHub 源码 | https://github.com/cchehcrchehch/qdpanel |
+| Gitee 源码 | https://gitee.com/Sddccce/qdpanel |
+| CDN 脚本（推荐） | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.2/scripts/qdcop.sh |
+| CDN 安装包 | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.2/dist/qdpanel-full.tar.gz |
 
-两个仓库均包含完整代码、`v1.0.1` 标签与安装包附件；安装脚本默认优先从 Gitee 下载安装包，失败后自动回退到 GitHub，也可用 `QDP_MIRROR` 指定源。
+安装脚本会按「jsDelivr → Gitee → GitHub」依次尝试下载安装包，每个源下载后都会校验文件完整性，不可用则自动切换到下一源。也可用 `QDP_MIRROR` 指定自定义镜像。
 
 ## 功能
 
@@ -86,12 +88,15 @@ qdpanel/
 ### 在线安装
 
 ```sh
-# 国内（Gitee 镜像，推荐）
-curl -fsSL https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
+# CDN（推荐，国内外均可访问）
+curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.2/scripts/qdcop.sh | sh
 
 # GitHub
 curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/qdcop.sh | sh
 ```
+
+> Gitee 仓库暂未转为公开（受账号安全策略限制），其 `raw` 地址会返回 403，公开后可用：
+> `curl -fsSL https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh`
 
 安装向导会依次完成：检查 root → 更新软件包索引 → 安装基础工具 → 安装面板并配置服务托管（systemd / OpenRC / nohup）→ 启动并健康检查 → 展示面板信息 → 可选安装常用工具 → 可选登记到数据中心群组。
 
@@ -103,10 +108,11 @@ qd reset-password <新密码>   # 忘记密码时可在服务器上重置
 
 ### 离线安装
 
-1. 下载 Release 中的 `qdpanel-full.tar.gz` 并上传到服务器
+1. 下载安装包并上传到服务器
 
-   - Gitee：https://gitee.com/Sddccce/qdpanel/releases/download/v1.0.1/qdpanel-full.tar.gz
-   - GitHub：https://github.com/cchehcrchehch/qdpanel/releases/download/v1.0.1/qdpanel-full.tar.gz
+   - CDN：https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.2/dist/qdpanel-full.tar.gz
+   - GitHub：https://github.com/cchehcrchehch/qdpanel/releases/download/v1.0.2/qdpanel-full.tar.gz
+   - Gitee（公开后）：https://gitee.com/Sddccce/qdpanel/releases/download/v1.0.2/qdpanel-full.tar.gz
 
 2. 解压后执行安装
 
@@ -217,6 +223,31 @@ go run . -addr 127.0.0.1:8090 -data /tmp/qdpanel-data
 - 游戏服面板与 AI Agent 为界面入口与规划说明，未接真实实现
 - 端口转发依赖 `iptables`，使用纯 nftables 的系统需要兼容层
 - 在禁止访问 `/proc/stat`、`/sys/class/net` 的受限容器（如部分 PRoot 环境）中，CPU、网络与网卡信息会显示为不可用，面板其余功能不受影响
+
+## 常见问题
+
+**`curl: (22) The requested URL returned error: 403`**
+
+访问的是 Gitee 私有仓库的 `raw` 或 Release 地址。改用 CDN 地址，或在 Gitee 完成账号安全设置（2FA 或绑定第三方账号）后把仓库转为公开。
+
+**`gzip: stdin: unexpected end of file` / `tar: Child returned status 2`**
+
+下载到的安装包不完整，通常由镜像拦截、限流或连接中断导致。1.0.2 起脚本会在解压前校验文件（大小与完整性），自动换源重试；若仍失败，可手动下载安装包后与脚本放在同一目录执行：
+
+```sh
+tar -xzf qdpanel-full.tar.gz -C /tmp/qdpkg
+sh /tmp/qdpkg/qdcop.sh install
+```
+
+或在服务器上指定可用镜像：
+
+```sh
+QDP_MIRROR=https://你的镜像/qdpanel-full.tar.gz sh qdcop.sh install
+```
+
+**面板启动后访问 404**
+
+已设置安全入口时，必须通过 `http://IP:端口/<入口>/` 访问，根路径会返回 404。入口可在「设置 → 安全入口」查看或修改。
 
 ## 许可
 

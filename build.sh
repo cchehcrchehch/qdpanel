@@ -26,5 +26,7 @@ echo "[3/3] 打包"
 cp "$ROOT/scripts/qdcop.sh" "$OUT/"
 cd "$OUT"
 tar -czf "$ROOT/qdpanel-full.tar.gz" .
-ls -lh "$OUT/qdpanel-server" "$ROOT/qdpanel-full.tar.gz"
+mkdir -p "$ROOT/dist"
+cp "$ROOT/qdpanel-full.tar.gz" "$ROOT/dist/"
+ls -lh "$OUT/qdpanel-server" "$ROOT/qdpanel-full.tar.gz" "$ROOT/dist/qdpanel-full.tar.gz"
 echo "完成：将 qdpanel-full.tar.gz 上传到服务器，解压后执行 sh qdcop.sh install"

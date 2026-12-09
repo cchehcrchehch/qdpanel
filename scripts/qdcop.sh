@@ -1,7 +1,8 @@
 #!/bin/sh
 # QdPanel 安装与管理脚本
 #
-#   国内（Gitee）：curl -fsSL https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
+#   CDN（推荐）：curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.2/scripts/qdcop.sh | sh
+#   Gitee（公开后）：curl -fsSL https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
 #   GitHub：     curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/qdcop.sh | sh
 #
 # 用法：sh qdcop.sh [命令]
@@ -23,13 +24,15 @@
 
 set -eu
 
-QDP_VERSION="1.0.1"
+QDP_VERSION="1.0.2"
 REPO_SLUG="cchehcrchehch/qdpanel"
 GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
 GITEE_RAW_URL="https://gitee.com/$GITEE_SLUG/raw/main/scripts/qdcop.sh"
+JSDELIVR_RAW_URL="https://cdn.jsdelivr.net/gh/$REPO_SLUG@v$QDP_VERSION/scripts/qdcop.sh"
 RELEASE_URL="https://github.com/$REPO_SLUG/releases/download/v$QDP_VERSION/qdpanel-full.tar.gz"
 GITEE_RELEASE_URL="https://gitee.com/$GITEE_SLUG/releases/download/v$QDP_VERSION/qdpanel-full.tar.gz"
+JSDELIVR_RELEASE_URL="https://cdn.jsdelivr.net/gh/$REPO_SLUG@v$QDP_VERSION/dist/qdpanel-full.tar.gz"
 
 INSTALL_DIR="${QDP_INSTALL_DIR:-/opt/qdpanel}"
 DATA_DIR="$INSTALL_DIR/data"
@@ -165,23 +168,36 @@ find_payload() {
     return 1
 }
 
+verify_payload() {
+    f="$1"
+    [ -s "$f" ] || return 1
+    size=$(wc -c < "$f" 2>/dev/null | tr -d ' ')
+    [ -n "$size" ] || return 1
+    [ "$size" -ge 1048576 ] || return 1
+    tar -tzf "$f" >/dev/null 2>&1 || return 1
+    return 0
+}
+
 download_payload() {
     target="/tmp/qdpanel-full.tar.gz"
-    urls="${QDP_MIRROR:-$GITEE_RELEASE_URL $RELEASE_URL}"
+    urls="${QDP_MIRROR:-$JSDELIVR_RELEASE_URL $GITEE_RELEASE_URL $RELEASE_URL}"
     for u in $urls; do
+        rm -f "$target"
         log "尝试下载：$u"
         if need_cmd curl; then
-            curl -fL --retry 2 --max-time 300 -o "$target" "$u" >/dev/null 2>&1 && {
-                printf '%s' "$target"
-                return 0
-            }
+            curl -fL --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 600 \
+                -o "$target" "$u" >/dev/null 2>&1 || true
         elif need_cmd wget; then
-            wget -q -O "$target" "$u" >/dev/null 2>&1 && {
-                printf '%s' "$target"
-                return 0
-            }
+            wget -q --tries=3 --timeout=60 -O "$target" "$u" >/dev/null 2>&1 || true
+        else
+            return 1
         fi
-        warn "下载失败，尝试下一个源"
+        if verify_payload "$target"; then
+            ok "安装包下载完成（$(du -h "$target" 2>/dev/null | awk '{print $1}')）"
+            printf '%s' "$target"
+            return 0
+        fi
+        warn "该源返回的文件不完整或不可用，尝试下一个"
     done
     return 1
 }
@@ -195,10 +211,21 @@ install_panel() {
     if [ -z "$payload" ]; then
         payload=$(download_payload 2>/dev/null) || payload=""
     fi
-    [ -z "$payload" ] && die "未找到安装包：请把 qdpanel-server 与 webdist 放在脚本同目录，或确保 GitHub Release 可用"
+    if [ -z "$payload" ]; then
+        printf '\n  未获取到有效的安装包，请任选一种方式：\n\n'
+        printf '  1) 手动下载后上传到服务器：\n'
+        printf '     %s\n' "$JSDELIVR_RELEASE_URL"
+        printf '     %s\n' "$RELEASE_URL"
+        printf '  2) 从仓库 dist/ 目录下载：\n'
+        printf '     https://github.com/%s/tree/main/dist\n' "$REPO_SLUG"
+        printf '  3) 指定可用镜像后重试：\n'
+        printf '     QDP_MIRROR=<安装包URL> sh qdcop.sh install\n\n'
+        die "安装包下载失败（网络受限或被限流）"
+    fi
 
     case "$payload" in
         *.tar.gz)
+            verify_payload "$payload" || die "安装包校验失败：文件不完整，请重新下载（$(du -h "$payload" 2>/dev/null | awk '{print $1}')）"
             log "解压安装包"
             tmpd=$(mktemp -d 2>/dev/null || echo "/tmp/qdp.$$")
             mkdir -p "$tmpd"
@@ -516,7 +543,7 @@ self_update() {
     step "更新脚本"
     tmp="/tmp/qdcop.sh.$$"
     ok_dl=1
-    for u in "${QDP_SCRIPT_URL:-$GITEE_RAW_URL}" "$RAW_URL"; do
+    for u in "${QDP_SCRIPT_URL:-$JSDELIVR_RAW_URL}" "$RAW_URL" "$GITEE_RAW_URL"; do
         if need_cmd curl; then
             curl -fsSL --max-time 60 -o "$tmp" "$u" && { ok_dl=0; break; }
         elif need_cmd wget; then
@@ -527,6 +554,7 @@ self_update() {
         warn "下载失败，尝试下一个源：$u"
     done
     [ "$ok_dl" = "0" ] || die "下载脚本失败"
+    head -n 3 "$tmp" | grep -q 'QdPanel' || die "下载到的不是脚本内容，已放弃更新"
     sh -n "$tmp" || die "下载的脚本语法校验失败，已放弃更新"
     cp "$tmp" "$INSTALL_DIR/qdcop.sh"
     chmod 755 "$INSTALL_DIR/qdcop.sh"
@@ -536,7 +564,9 @@ self_update() {
 
 copy_script() {
     step "复制脚本"
-    printf '  在其他服务器上执行（国内推荐 Gitee）：\n\n'
+    printf '  在其他服务器上执行（CDN 最快）：\n\n'
+    printf '    curl -fsSL %s | sh\n\n' "$JSDELIVR_RAW_URL"
+    printf '  Gitee：\n\n'
     printf '    curl -fsSL %s | sh\n\n' "$GITEE_RAW_URL"
     printf '  GitHub：\n\n'
     printf '    curl -fsSL %s | sh\n\n' "$RAW_URL"
