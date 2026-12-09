@@ -144,6 +144,26 @@ export interface AIConfig {
   system_prompt: string
 }
 
+export interface DockerMirrorState {
+  mirrors: string[]
+  file_mirrors: string[]
+  defaults: string[]
+  installed: boolean
+  config_path: string
+  restart_message?: string
+}
+
+export interface KVMSpec {
+  name: string
+  iso: string
+  cpus: number
+  memory_mb: number
+  disk_gb: number
+  network: string
+  os_variant: string
+  disk_dir: string
+}
+
 export interface AIProvider {
   key: string
   name: string
@@ -190,6 +210,18 @@ export const api = {
   kvmISO: () => http.get<any, { items: any[] }>('/kvm/iso'),
   kvmSnapshots: (name: string) => http.get<any, { items: any[] }>('/kvm/snapshots', { params: { name } }),
   kvmCreateSnapshot: (name: string, description: string) => http.post('/kvm/snapshots', { name, description }),
+  kvmCreate: (spec: KVMSpec) => http.post<any, { message: string }>('/kvm/vms', spec),
+  kvmDetail: (name: string) => http.get<any, any>(`/kvm/vms/${encodeURIComponent(name)}`),
+  kvmSnapshotAction: (vm: string, snap: string, action: 'revert' | 'delete') =>
+    http.post(`/kvm/vms/${encodeURIComponent(vm)}/snapshots/${encodeURIComponent(snap)}/${action}`),
+  kvmClone: (name: string, newName: string) => http.post(`/kvm/vms/${encodeURIComponent(name)}/clone`, { name: newName }),
+  kvmResize: (name: string, disk: string, sizeGB: number) =>
+    http.post(`/kvm/vms/${encodeURIComponent(name)}/resize`, { disk, size_gb: sizeGB }),
+  kvmStorage: () => http.get<any, { available: boolean; reason?: string; items: any[] }>('/kvm/storage'),
+
+  dockerMirrors: () => http.get<any, DockerMirrorState>('/docker/mirrors'),
+  updateDockerMirrors: (payload: { mirrors: string[]; apply?: boolean }) =>
+    http.put<any, DockerMirrorState>('/docker/mirrors', payload),
   lxcList: () => http.get<any, any>('/lxc/containers'),
 
   interfaces: () => http.get<any, { items: any[] }>('/net/interfaces'),

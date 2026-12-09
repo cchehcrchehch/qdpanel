@@ -16,6 +16,14 @@ type User struct {
 	LastLogin int64  `json:"last_login"`
 }
 
+// DefaultDockerMirrors 为国内常用的镜像加速地址，首次启用时自动写入 daemon.json
+var DefaultDockerMirrors = []string{
+	"https://docker.1ms.run",
+	"https://docker.xuanyuan.me",
+	"https://docker.m.daocloud.io",
+	"https://hub.rat.dev",
+}
+
 type Setting struct {
 	SecurityEntry string `json:"security_entry"`
 	PanelTitle    string `json:"panel_title"`
@@ -31,6 +39,7 @@ type Setting struct {
 	AIModel       string `json:"ai_model"`
 	AIAPIKey      string `json:"ai_api_key"`
 	AISystemPrompt string `json:"ai_system_prompt"`
+	DockerMirrors  []string `json:"docker_mirrors"`
 	SSHPort       int    `json:"ssh_port"`
 	TimeZone      string `json:"timezone"`
 }

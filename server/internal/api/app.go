@@ -19,7 +19,7 @@ import (
 	"qdpanel/internal/sysinfo"
 )
 
-const Version = "1.0.7"
+const Version = "1.1.0"
 
 type App struct {
 	store      *kvstore.Store
@@ -66,8 +66,16 @@ func (a *App) routes() {
 	a.mux.HandleFunc("GET /api/docker/containers/{id}/logs", a.requireAuth(a.handleDockerLogs))
 	a.mux.HandleFunc("GET /api/docker/images", a.requireAuth(a.handleDockerImages))
 	a.mux.HandleFunc("POST /api/docker/images/pull", a.requireAuth(a.handleDockerPull))
+	a.mux.HandleFunc("GET /api/docker/mirrors", a.requireAuth(a.handleDockerMirrors))
+	a.mux.HandleFunc("PUT /api/docker/mirrors", a.requireAuth(a.handleUpdateDockerMirrors))
 
 	a.mux.HandleFunc("GET /api/kvm/vms", a.requireAuth(a.handleKVMList))
+	a.mux.HandleFunc("POST /api/kvm/vms", a.requireAuth(a.handleKVMCreate))
+	a.mux.HandleFunc("GET /api/kvm/vms/{name}", a.requireAuth(a.handleKVMDetail))
+	a.mux.HandleFunc("POST /api/kvm/vms/{name}/snapshots/{snap}/{action}", a.requireAuth(a.handleKVMSnapshotAction))
+	a.mux.HandleFunc("POST /api/kvm/vms/{name}/clone", a.requireAuth(a.handleKVMClone))
+	a.mux.HandleFunc("POST /api/kvm/vms/{name}/resize", a.requireAuth(a.handleKVMResize))
+	a.mux.HandleFunc("GET /api/kvm/storage", a.requireAuth(a.handleKVMStorage))
 	a.mux.HandleFunc("POST /api/kvm/vms/{name}/{action}", a.requireAuth(a.handleKVMAction))
 	a.mux.HandleFunc("GET /api/kvm/iso", a.requireAuth(a.handleKVMISO))
 	a.mux.HandleFunc("GET /api/kvm/snapshots", a.requireAuth(a.handleKVMSnapshots))

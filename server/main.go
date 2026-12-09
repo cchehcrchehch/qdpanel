@@ -75,6 +75,9 @@ func seed(store *kvstore.Store, resetPassword string) {
 			s.Settings.SSHPort = 22
 			s.Settings.TimeZone = "Asia/Shanghai"
 		}
+		if len(s.Settings.DockerMirrors) == 0 {
+			s.Settings.DockerMirrors = append([]string{}, kvstore.DefaultDockerMirrors...)
+		}
 		if resetPassword != "" {
 			username := "admin"
 			if u, ok := s.Users[username]; ok {

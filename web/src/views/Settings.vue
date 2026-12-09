@@ -157,6 +157,35 @@
           </el-form>
         </div>
       </el-tab-pane>
+      <el-tab-pane label="Docker 镜像" name="docker">
+        <div class="qd-card form-card">
+          <p class="tip">
+            Docker 镜像加速地址，每行一个。保存后写入 <code>{{ mirrorState?.config_path || '/etc/docker/daemon.json' }}</code>，
+            并尽量重启 Docker 生效；默认已预置国内镜像源。
+          </p>
+          <el-form label-width="120px">
+            <el-form-item label="镜像地址">
+              <el-input v-model="mirrorText" type="textarea" :rows="6" placeholder="https://docker.1ms.run" />
+            </el-form-item>
+            <el-form-item label="当前生效">
+              <span v-if="mirrorState && mirrorState.file_mirrors.length" class="qd-dim mirror-list">
+                {{ mirrorState.file_mirrors.join(' , ') }}
+              </span>
+              <span v-else class="qd-dim">daemon.json 中尚未配置镜像</span>
+            </el-form-item>
+            <el-form-item label="Docker">
+              <span class="qd-pill" :class="mirrorState?.installed ? 'ok' : 'off'">
+                {{ mirrorState?.installed ? '已安装' : '未安装（配置仍会写入，安装后生效）' }}
+              </span>
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" @click="saveMirrors">保存并应用</el-button>
+              <el-button @click="resetMirrors">恢复默认国内源</el-button>
+            </el-form-item>
+          </el-form>
+          <p v-if="mirrorMessage" class="tip">{{ mirrorMessage }}</p>
+        </div>
+      </el-tab-pane>
     </el-tabs>
   </div>
 </template>
@@ -164,7 +193,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { api, type AIProvider, type Setting } from '@/api'
+import { api, type AIProvider, type DockerMirrorState, type Setting } from '@/api'
 import { basePath } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
@@ -200,6 +229,30 @@ const aiForm = reactive({
   system_prompt: '',
   has_key: false
 })
+const mirrorState = ref<DockerMirrorState | null>(null)
+const mirrorText = ref('')
+const mirrorMessage = ref('')
+
+async function loadMirrors() {
+  const st = await api.dockerMirrors()
+  mirrorState.value = st
+  mirrorText.value = (st.mirrors || []).join('\n')
+}
+
+async function saveMirrors() {
+  const mirrors = mirrorText.value.split(/\n+/).map((s) => s.trim()).filter(Boolean)
+  try {
+    const st = await api.updateDockerMirrors({ mirrors, apply: true })
+    mirrorState.value = st
+    mirrorText.value = (st.mirrors || []).join('\n')
+    mirrorMessage.value = st.restart_message || '配置已写入'
+    ElMessage.success('镜像配置已保存')
+  } catch {}
+}
+
+function resetMirrors() {
+  mirrorText.value = ((mirrorState.value && mirrorState.value.defaults) || []).join('\n')
+}
 const providers = ref<AIProvider[]>([])
 const currentProvider = computed(() => providers.value.find((p) => p.key === aiForm.provider))
 
@@ -214,6 +267,7 @@ const pwd = reactive({ old: '', new1: '', new2: '' })
 async function load() {
   const st = await api.settings()
   Object.assign(form, st)
+  await loadMirrors().catch(() => {})
   const [cfg, pv] = await Promise.all([api.aiConfig(), api.aiProviders().catch(() => ({ items: [] }))])
   providers.value = pv.items || []
   aiForm.enabled = cfg.enabled
