@@ -30,7 +30,7 @@
 
 set -eu
 
-QDP_VERSION="1.3.3"
+QDP_VERSION="1.3.4"
 REPO_SLUG="cchehcrchehch/qdpanel"
 GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
@@ -60,11 +60,11 @@ c_warn=$(printf '\033[33m')
 c_err=$(printf '\033[31m')
 c_off=$(printf '\033[0m')
 
-log()  { printf '%s[QdPanel]%s %s\n' "$c_info" "$c_off" "$*"; }
-ok()   { printf '%s[QdPanel]%s %s\n' "$c_ok" "$c_off" "$*"; }
-warn() { printf '%s[QdPanel]%s %s\n' "$c_warn" "$c_off" "$*"; }
+log()  { printf '%s[QdPanel]%s %s\n' "$c_info" "$c_off" "$*" >&2; }
+ok()   { printf '%s[QdPanel]%s %s\n' "$c_ok" "$c_off" "$*" >&2; }
+warn() { printf '%s[QdPanel]%s %s\n' "$c_warn" "$c_off" "$*" >&2; }
 die()  { printf '%s[QdPanel]%s %s\n' "$c_err" "$c_off" "$*" >&2; exit 1; }
-step() { printf '\n%s==> %s%s\n' "$c_info" "$*" "$c_off"; }
+step() { printf '\n%s==> %s%s\n' "$c_info" "$*" "$c_off" >&2; }
 
 tty_ok() { [ -c /dev/tty ] && [ -t 0 ] || [ -c /dev/tty ]; }
 
