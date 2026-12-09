@@ -20,18 +20,20 @@ import (
 	"qdpanel/internal/sysinfo"
 )
 
-const Version = "1.2.0"
+const Version = "1.3.0"
 
 type App struct {
 	store      *kvstore.Store
 	cfg        *config.Config
 	caps       *capability.Detector
 	mon        *sysinfo.Collector
+	history    *sysinfo.History
 	appMgr     *appstore.Manager
 	aiAgent    *ai.Agent
 	aiSessions *ai.SessionStore
 	mux        *http.ServeMux
 	login      *loginLimiter
+	mode       string
 }
 
 func New(store *kvstore.Store, cfg *config.Config, caps *capability.Detector, mon *sysinfo.Collector, appMgr *appstore.Manager) *App {
@@ -44,14 +46,18 @@ func New(store *kvstore.Store, cfg *config.Config, caps *capability.Detector, mo
 		aiSessions: ai.NewSessionStore(cfg.DataDir),
 		mux:        http.NewServeMux(),
 		login:      newLoginLimiter(),
+		mode:       cfg.Mode,
 	}
 	a.aiAgent = ai.New(store, mon, caps)
+	a.history = sysinfo.NewHistory(cfg.DataDir, mon)
+	a.history.Start(time.Minute)
 	a.routes()
 	return a
 }
 
 func (a *App) routes() {
 	a.mux.HandleFunc("POST /api/auth/login", a.handleLogin)
+	a.mux.HandleFunc("POST /api/auth/register", a.handleRegister)
 	a.mux.HandleFunc("POST /api/auth/logout", a.requireAuth(a.handleLogout))
 	a.mux.HandleFunc("GET /api/auth/me", a.requireAuth(a.handleMe))
 	a.mux.HandleFunc("POST /api/auth/password", a.requireAuth(a.handleChangePassword))
@@ -61,6 +67,7 @@ func (a *App) routes() {
 	a.mux.HandleFunc("GET /api/system/capabilities", a.requireAuth(a.handleCapabilities))
 	a.mux.HandleFunc("GET /api/system/info", a.requireAuth(a.handleSystemInfo))
 	a.mux.HandleFunc("GET /api/system/update", a.requireAuth(a.handleCheckUpdate))
+	a.mux.HandleFunc("GET /api/system/history", a.requireAuth(a.handleHistory))
 
 	a.mux.HandleFunc("GET /api/docker/summary", a.requireAuth(a.handleDockerSummary))
 	a.mux.HandleFunc("GET /api/docker/containers", a.requireAuth(a.handleDockerContainers))
@@ -118,7 +125,14 @@ func (a *App) routes() {
 	a.mux.HandleFunc("GET /api/apps/tasks/{id}", a.requireAuth(a.handleAppTask))
 
 	a.mux.HandleFunc("GET /api/nodes", a.requireAuth(a.handleNodes))
+	a.mux.HandleFunc("GET /api/resource-pools", a.requireAuth(a.handleResourcePools))
 	a.mux.HandleFunc("POST /api/nodes", a.requireOperator(a.handleCreateNode))
+	a.mux.HandleFunc("POST /api/nodes/join-key", a.requireOperator(a.handleNodeJoinKey))
+	a.mux.HandleFunc("POST /api/cluster/access-token", a.requireOperator(a.handleClusterAccessToken))
+	a.mux.HandleFunc("POST /api/cluster/verify", a.handleClusterVerify)
+	a.mux.HandleFunc("GET /api/cluster/grants", a.requireOperator(a.handleClusterGrants))
+	a.mux.HandleFunc("DELETE /api/cluster/grants/{id}", a.requireOperator(a.handleClusterRevoke))
+	a.mux.HandleFunc("POST /api/nodes/join", a.requireOperator(a.handleJoinNode))
 	a.mux.HandleFunc("DELETE /api/nodes/{id}", a.requireOperator(a.handleDeleteNode))
 	a.mux.HandleFunc("POST /api/nodes/{id}/probe", a.requireOperator(a.handleProbeNode))
 
@@ -128,9 +142,36 @@ func (a *App) routes() {
 	a.mux.HandleFunc("POST /api/users", a.requireAdmin(a.handleCreateUser))
 	a.mux.HandleFunc("PUT /api/users/{name}", a.requireAdmin(a.handleUpdateUser))
 	a.mux.HandleFunc("DELETE /api/users/{name}", a.requireAdmin(a.handleDeleteUser))
+	a.mux.HandleFunc("GET /api/users/{name}/vms", a.requireAdmin(a.handleUserVMList))
+	a.mux.HandleFunc("POST /api/users/{name}/vms", a.requireAdmin(a.handleUserVMCreate))
+	a.mux.HandleFunc("DELETE /api/users/{name}/vms/{id}", a.requireAdmin(a.handleUserVMDelete))
+	a.mux.HandleFunc("POST /api/users/{name}/vms/{id}/{action}", a.requireAdmin(a.handleUserVMAction))
+
+	a.mux.HandleFunc("GET /api/user/vms", a.requireAuth(a.handleMyVMs))
+
+	a.mux.HandleFunc("GET /api/files/list", a.requireAuth(a.handleFilesList))
+	a.mux.HandleFunc("GET /api/files/download", a.requireAuth(a.handleFilesDownload))
+	a.mux.HandleFunc("POST /api/files/upload", a.requireOperator(a.handleFilesUpload))
+	a.mux.HandleFunc("POST /api/files/mkdir", a.requireOperator(a.handleFilesMkdir))
+	a.mux.HandleFunc("POST /api/files/touch", a.requireOperator(a.handleFilesTouch))
+	a.mux.HandleFunc("POST /api/files/rename", a.requireOperator(a.handleFilesRename))
+	a.mux.HandleFunc("DELETE /api/files", a.requireOperator(a.handleFilesDelete))
+	a.mux.HandleFunc("POST /api/user/vms/{id}/{action}", a.requireAuth(a.handleMyVMAction))
 
 	a.mux.HandleFunc("GET /api/portal/config", a.handlePortalConfig)
 	a.mux.HandleFunc("POST /api/portal/register", a.handlePortalRegister)
+
+	a.mux.HandleFunc("POST /api/pair/verify", a.handlePairVerify)
+	a.mux.HandleFunc("GET /api/pair/keys", a.requireAdmin(a.handlePairKeys))
+	a.mux.HandleFunc("POST /api/pair/keys", a.requireAdmin(a.handlePairKeyCreate))
+	a.mux.HandleFunc("DELETE /api/pair/keys/{id}", a.requireAdmin(a.handlePairKeyDelete))
+
+	a.mux.HandleFunc("GET /api/user/config", a.requireAuth(a.handleUserConfig))
+	a.mux.HandleFunc("GET /api/user/pair-keys", a.requireAuth(a.handleMyPairKeys))
+	a.mux.HandleFunc("PUT /api/user/config", a.requireAuth(a.handleUpdateUserConfig))
+	a.mux.HandleFunc("POST /api/user/forwards", a.requireAuth(a.handleUserForwardCreate))
+	a.mux.HandleFunc("DELETE /api/user/forwards/{id}", a.requireAuth(a.handleUserForwardDelete))
+	a.mux.HandleFunc("PUT /api/user/username", a.requireAuth(a.handleChangeUsername))
 	a.mux.HandleFunc("GET /api/guide", a.requireAuth(a.handleGuide))
 	a.mux.HandleFunc("PUT /api/guide", a.requireAdmin(a.handleUpdateGuide))
 
@@ -148,10 +189,41 @@ func (a *App) routes() {
 	a.mux.HandleFunc("GET /", a.serveStatic)
 }
 
+// userModeAllowed 子面板开放运维与只读接口，仅拦下账号、设置写入、组件安装等管理操作
+func userModeAllowed(method, path string) bool {
+	type rule struct {
+		method string
+		path   string
+	}
+	denied := []rule{
+		{"", "/api/users"},
+		{"", "/api/pair/keys"},
+		{"PUT", "/api/settings"},
+		{"PUT", "/api/ai/config"},
+		{"PUT", "/api/docker/mirrors"},
+		{"POST", "/api/apps/install"},
+		{"POST", "/api/portal/register"},
+		{"PUT", "/api/guide"},
+	}
+	for _, r := range denied {
+		if r.method != "" && r.method != method {
+			continue
+		}
+		if path == r.path || strings.HasPrefix(path, r.path+"/") {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/healthz" {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"status":"ok"}`)
+		return
+	}
+	if a.mode == "user" && strings.HasPrefix(r.URL.Path, "/api/") && !userModeAllowed(r.Method, r.URL.Path) {
+		http.NotFound(w, r)
 		return
 	}
 	var entry string
@@ -224,7 +296,8 @@ func (a *App) servePortalStatic(w http.ResponseWriter, r *http.Request, entry st
 	http.NotFound(w, r)
 }
 
-func (a *App) serveStatic(w http.ResponseWriter, r *http.Request) {	if a.cfg.WebDir == "" {
+func (a *App) serveStatic(w http.ResponseWriter, r *http.Request) {
+	if a.cfg.WebDir == "" {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Write([]byte(`{"code":404,"msg":"前端未部署：请将 web/dist 放到后端目录下的 webdist，或使用 -web 指定"}`))
 		return
@@ -232,6 +305,10 @@ func (a *App) serveStatic(w http.ResponseWriter, r *http.Request) {	if a.cfg.Web
 	clean := path.Clean(r.URL.Path)
 	if clean == "/" {
 		clean = "/index.html"
+	}
+	if clean == "/index.html" {
+		a.serveIndex(w, r, "")
+		return
 	}
 	fp := filepath.Join(a.cfg.WebDir, filepath.FromSlash(clean))
 	if info, err := os.Stat(fp); err == nil && !info.IsDir() {
@@ -241,13 +318,30 @@ func (a *App) serveStatic(w http.ResponseWriter, r *http.Request) {	if a.cfg.Web
 		http.ServeFile(w, r, fp)
 		return
 	}
+	a.serveIndex(w, r, "")
+}
+
+// serveIndex 返回 SPA 入口，必要时注入运行模式标记（子面板 / 门户）
+func (a *App) serveIndex(w http.ResponseWriter, r *http.Request, portalEntry string) {
 	index := filepath.Join(a.cfg.WebDir, "index.html")
-	if _, err := os.Stat(index); err == nil {
-		w.Header().Set("Cache-Control", "no-store")
-		http.ServeFile(w, r, index)
+	raw, err := os.ReadFile(index)
+	if err != nil {
+		http.NotFound(w, r)
 		return
 	}
-	http.NotFound(w, r)
+	var inject string
+	if a.mode == "user" {
+		inject = "<script>window.__QD_USER_PANEL__=true;</script>"
+	} else if portalEntry != "" {
+		inject = "<script>window.__QD_PORTAL__=true;window.__QD_ENTRY__=" + strconv.Quote(portalEntry) + ";</script>"
+	}
+	html := string(raw)
+	if inject != "" {
+		html = strings.Replace(html, "<head>", "<head>\n    "+inject, 1)
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write([]byte(html))
 }
 
 type apiError struct {

@@ -54,6 +54,15 @@
         <span>管理员请通过安全入口访问管理面板</span>
       </div>
     </div>
+
+    <el-dialog v-model="keyDialog" title="注册成功" width="min(480px, 92vw)">
+      <p class="key-tip">子账户 <b>{{ registeredUser }}</b> 已创建，请保存认证密钥，用于在子面板注册时填写：</p>
+      <div class="key-box qd-mono">{{ registeredKey }}</div>
+      <p class="key-hint">密钥永久有效，请勿泄露；丢失后可在主面板「云服务管理 → 认证密钥」重新生成。</p>
+      <template #footer>
+        <el-button type="primary" @click="keyDialog = false">我已保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -68,6 +77,9 @@ import { useAuthStore } from '@/stores/auth'
 const router = useRouter()
 const auth = useAuthStore()
 const tab = ref('login')
+const keyDialog = ref(false)
+const registeredKey = ref('')
+const registeredUser = ref('')
 const loading = ref(false)
 const registering = ref(false)
 const loginForm = reactive({ username: '', password: '' })
@@ -103,11 +115,20 @@ async function register() {
   }
   registering.value = true
   try {
-    await api.portalRegister({ username: regForm.username.trim(), password: regForm.password, note: regForm.note })
-    ElMessage.success('注册成功，请登录')
-    tab.value = 'login'
-    loginForm.username = regForm.username.trim()
-    loginForm.password = ''
+    const res = await api.portalRegister({ username: regForm.username.trim(), password: regForm.password, note: regForm.note })
+    if (res && res.pair_key) {
+      registeredKey.value = res.pair_key
+      registeredUser.value = res.username
+      keyDialog.value = true
+      tab.value = 'login'
+      loginForm.username = res.username
+      loginForm.password = ''
+    } else {
+      ElMessage.success('注册成功，请登录')
+      tab.value = 'login'
+      loginForm.username = regForm.username.trim()
+      loginForm.password = ''
+    }
   } catch {
   } finally {
     registering.value = false
@@ -184,5 +205,30 @@ async function register() {
   text-align: center;
   font-size: 12px;
   color: var(--qd-text-mute);
+}
+
+.key-tip {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.key-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--qd-border);
+  background: var(--qd-card-hover);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--qd-primary);
+  letter-spacing: 0.5px;
+  word-break: break-all;
+}
+
+.key-hint {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--qd-text-mute);
+  line-height: 1.7;
 }
 </style>

@@ -21,6 +21,29 @@ func (a *App) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleHistory 返回历史采样点
+func (a *App) handleHistory(w http.ResponseWriter, r *http.Request) {
+	rng := r.URL.Query().Get("range")
+	window := 24 * time.Hour
+	switch rng {
+	case "1h":
+		window = time.Hour
+	case "6h":
+		window = 6 * time.Hour
+	case "24h":
+		window = 24 * time.Hour
+	case "7d":
+		window = 7 * 24 * time.Hour
+	default:
+		rng = "24h"
+	}
+	since := time.Now().Add(-window).Unix()
+	ok(w, map[string]any{
+		"range":  rng,
+		"points": a.history.Query(since),
+	})
+}
+
 func (a *App) handleSystemInfo(w http.ResponseWriter, r *http.Request) {
 	ov := a.mon.Collect()
 	var setting kvstore.Setting

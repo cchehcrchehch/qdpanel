@@ -187,6 +187,11 @@ func dockerFeature() Feature {
 		InstallCmd: "curl -fsSL https://get.docker.com | sh",
 		Icon:       "box",
 	}
+	if os.Getenv("QDP_DEMO_DOCKER") == "1" {
+		f.Installed = true
+		f.Version = "27.3.1 (demo)"
+		return f
+	}
 	if !procutil.Exists("docker") {
 		f.Reason = "未安装 Docker，可在应用市场安装"
 		return f
@@ -225,6 +230,10 @@ func kvmSupport() (bool, string) {
 	// 预览模式：无硬件虚拟化时也渲染虚拟机界面，仅用于查看 UI，不能实际创建
 	if os.Getenv("QDP_DEMO_KVM") == "1" {
 		return true, ""
+	}
+	// 模拟纯 Docker 环境（无虚拟化）
+	if os.Getenv("QDP_NO_VIRT") == "1" {
+		return false, "当前环境未检测到硬件虚拟化（仅 Docker 环境）"
 	}
 	if _, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0); err != nil {
 		return false, "当前平台未提供 /dev/kvm，不支持硬件虚拟化"
@@ -265,10 +274,16 @@ func nestedReason(kvmCompatible, virt bool) string {
 }
 
 func lxcSupport() bool {
+	if os.Getenv("QDP_NO_VIRT") == "1" {
+		return false
+	}
 	return !inContainer()
 }
 
 func lxcReason() string {
+	if os.Getenv("QDP_NO_VIRT") == "1" {
+		return "当前环境未启用虚拟化，LXC 不可用"
+	}
 	if inContainer() {
 		return "面板运行在容器内，无法创建 LXC 容器"
 	}
@@ -276,6 +291,9 @@ func lxcReason() string {
 }
 
 func virtualized() bool {
+	if os.Getenv("QDP_NO_VIRT") == "1" {
+		return false
+	}
 	if _, err := os.Stat("/sys/hypervisor"); err == nil {
 		return true
 	}

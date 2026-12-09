@@ -2,12 +2,18 @@ package ddns
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -77,11 +83,249 @@ func Sync(rec kvstore.DDNSRecord, ip string) (string, error) {
 		return ip, updateDNSPod(rec, ip)
 	case "namesilo":
 		return ip, updateNameSilo(rec, ip)
+	case "aliyun":
+		return ip, updateAliyun(rec, ip)
+	case "huaweicloud":
+		return ip, updateHuawei(rec, ip)
 	case "webhook":
 		return ip, updateWebhook(rec, ip)
 	default:
 		return "", errors.New("不支持的 DNS 服务商: " + rec.Provider)
 	}
+}
+
+func splitDomain(domain string) (root, sub string) {
+	parts := strings.Split(strings.TrimSuffix(domain, "."), ".")
+	if len(parts) < 2 {
+		return domain, "@"
+	}
+	root = parts[len(parts)-2] + "." + parts[len(parts)-1]
+	sub = strings.Join(parts[:len(parts)-2], ".")
+	if sub == "" {
+		sub = "@"
+	}
+	return root, sub
+}
+
+func peekSecret(token string) (string, string) {
+	parts := strings.SplitN(token, ",", 2)
+	if len(parts) != 2 {
+		return "", ""
+	}
+	return strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+}
+
+func aliyunEscape(s string) string {
+	e := url.QueryEscape(s)
+	e = strings.ReplaceAll(e, "+", "%20")
+	e = strings.ReplaceAll(e, "*", "%2A")
+	e = strings.ReplaceAll(e, "%7E", "~")
+	return e
+}
+
+func aliyunCall(ak, sk string, actionParams map[string]string) ([]byte, error) {
+	params := map[string]string{
+		"Format":           "JSON",
+		"Version":          "2015-01-09",
+		"AccessKeyId":      ak,
+		"SignatureMethod":  "HMAC-SHA1",
+		"SignatureVersion": "1.0",
+		"SignatureNonce":   fmt.Sprintf("%d", time.Now().UnixNano()),
+		"Timestamp":        time.Now().UTC().Format("2006-01-02T15:04:05Z"),
+	}
+	for k, v := range actionParams {
+		params[k] = v
+	}
+	keys := make([]string, 0, len(params))
+	for k := range params {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var canonical strings.Builder
+	for i, k := range keys {
+		if i > 0 {
+			canonical.WriteString("&")
+		}
+		canonical.WriteString(aliyunEscape(k))
+		canonical.WriteString("=")
+		canonical.WriteString(aliyunEscape(params[k]))
+	}
+	stringToSign := "GET&%2F&" + aliyunEscape(canonical.String())
+	mac := hmac.New(sha1.New, []byte(sk+"&"))
+	mac.Write([]byte(stringToSign))
+	signature := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+
+	query := canonical.String() + "&Signature=" + aliyunEscape(signature)
+	req, err := http.NewRequest(http.MethodGet, "https://alidns.aliyuncs.com/?"+query, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("阿里云 DNS 返回 %d: %s", resp.StatusCode, truncate(string(body), 200))
+	}
+	return body, nil
+}
+
+func updateAliyun(rec kvstore.DDNSRecord, ip string) error {
+	ak, sk := peekSecret(rec.Token)
+	if ak == "" || sk == "" {
+		return errors.New("阿里云需要 AccessKeyId,AccessKeySecret")
+	}
+	root, sub := splitDomain(rec.Domain)
+	kind := rec.RecordType
+	if kind == "" {
+		kind = "A"
+	}
+
+	recordID := rec.RecordID
+	if recordID == "" {
+		body, err := aliyunCall(ak, sk, map[string]string{
+			"Action": "DescribeDomainRecords", "DomainName": root, "RRKeyWord": sub, "Type": kind,
+		})
+		if err != nil {
+			return err
+		}
+		var resp struct {
+			DomainRecords struct {
+				Record []struct {
+					RecordID string `json:"RecordId"`
+					RR       string `json:"RR"`
+					Type     string `json:"Type"`
+				} `json:"Record"`
+			} `json:"DomainRecords"`
+		}
+		if json.Unmarshal(body, &resp) != nil {
+			return errors.New("阿里云响应解析失败")
+		}
+		for _, item := range resp.DomainRecords.Record {
+			if item.RR == sub && item.Type == kind {
+				recordID = item.RecordID
+				break
+			}
+		}
+		if recordID == "" {
+			return errors.New("未在阿里云找到对应解析记录")
+		}
+	}
+
+	_, err := aliyunCall(ak, sk, map[string]string{
+		"Action": "UpdateDomainRecord", "RecordId": recordID, "RR": sub, "Type": kind, "Value": ip,
+	})
+	return err
+}
+
+func updateHuawei(rec kvstore.DDNSRecord, ip string) error {
+	ak, sk := peekSecret(rec.Token)
+	if ak == "" || sk == "" {
+		return errors.New("华为云需要 AccessKey,SecretKey")
+	}
+	root, sub := splitDomain(rec.Domain)
+	fqdn := strings.TrimSuffix(rec.Domain, ".") + "."
+	kind := rec.RecordType
+	if kind == "" {
+		kind = "A"
+	}
+	zoneID := rec.ZoneID
+	recordID := rec.RecordID
+
+	if zoneID == "" {
+		body, err := hwRequest(ak, sk, http.MethodGet, fmt.Sprintf("/v2/zones?name=%s", url.QueryEscape(root+".")), nil)
+		if err != nil {
+			return err
+		}
+		var resp struct {
+			Zones []struct {
+				ID string `json:"id"`
+			} `json:"zones"`
+		}
+		if json.Unmarshal(body, &resp) != nil || len(resp.Zones) == 0 {
+			return errors.New("未找到华为云 Zone，请在面板填写 Zone ID")
+		}
+		zoneID = resp.Zones[0].ID
+	}
+
+	if recordID == "" {
+		body, err := hwRequest(ak, sk, http.MethodGet, fmt.Sprintf("/v2/zones/%s/recordsets?name=%s", zoneID, url.QueryEscape(fqdn)), nil)
+		if err != nil {
+			return err
+		}
+		var resp struct {
+			RecordSets []struct {
+				ID      string   `json:"id"`
+				Name    string   `json:"name"`
+				Type    string   `json:"type"`
+				Records []string `json:"records"`
+			} `json:"recordsets"`
+		}
+		if json.Unmarshal(body, &resp) != nil {
+			return errors.New("华为云响应解析失败")
+		}
+		for _, item := range resp.RecordSets {
+			if strings.TrimSuffix(item.Name, ".") == strings.TrimSuffix(fqdn, ".") && item.Type == kind {
+				recordID = item.ID
+				break
+			}
+		}
+		if recordID == "" {
+			return errors.New("未在华为云找到对应记录集")
+		}
+	}
+
+	payload, _ := json.Marshal(map[string]any{
+		"name": fqdn, "type": kind, "records": []string{ip}, "ttl": 300,
+	})
+	_, err := hwRequest(ak, sk, http.MethodPut, fmt.Sprintf("/v2/zones/%s/recordsets/%s", zoneID, recordID), payload)
+	if err != nil {
+		return err
+	}
+	_ = sub
+	return nil
+}
+
+func hwRequest(ak, sk, method, pathAndQuery string, body []byte) ([]byte, error) {
+	host := "dns.myhuaweicloud.com"
+	sdkDate := time.Now().UTC().Format("20060102T150405Z")
+	sha256Hex := func(b []byte) string {
+		h := sha256.Sum256(b)
+		return hex.EncodeToString(h[:])
+	}
+	canonicalHeaders := fmt.Sprintf("host:%s\nx-sdk-date:%s\n", host, sdkDate)
+	signedHeaders := "host;x-sdk-date"
+	canonicalRequest := strings.Join([]string{
+		method, pathAndQuery, "", canonicalHeaders, signedHeaders, sha256Hex(body),
+	}, "\n")
+	stringToSign := "SDK-HMAC-SHA256\n" + sdkDate + "\n" + sha256Hex([]byte(canonicalRequest))
+	mac := hmac.New(sha256.New, []byte(sk))
+	mac.Write([]byte(stringToSign))
+	signature := hex.EncodeToString(mac.Sum(nil))
+	auth := fmt.Sprintf("SDK-HMAC-SHA256 Access=%s, SignedHeaders=%s, Signature=%s", ak, signedHeaders, signature)
+
+	req, err := http.NewRequest(method, "https://"+host+pathAndQuery, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Host", host)
+	req.Header.Set("X-Sdk-Date", sdkDate)
+	req.Header.Set("Authorization", auth)
+	if len(body) > 0 {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("华为云 DNS 返回 %d: %s", resp.StatusCode, truncate(string(raw), 200))
+	}
+	return raw, nil
 }
 
 type cfRecord struct {

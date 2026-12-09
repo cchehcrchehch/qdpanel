@@ -132,6 +132,27 @@
       </div>
     </div>
 
+    <div class="qd-card history-card">
+      <div class="qd-card-title">
+        <h3>历史监控</h3>
+        <el-radio-group v-model="historyRange" size="small" @change="loadHistory">
+          <el-radio-button label="1h">1 小时</el-radio-button>
+          <el-radio-button label="6h">6 小时</el-radio-button>
+          <el-radio-button label="24h">24 小时</el-radio-button>
+          <el-radio-button label="7d">7 天</el-radio-button>
+        </el-radio-group>
+      </div>
+      <div v-if="historyPoints.length" class="history-stats">
+        <span>CPU 峰值 <b>{{ historyStats.cpuMax }}%</b> · 平均 <b>{{ historyStats.cpuAvg }}%</b></span>
+        <span>内存峰值 <b>{{ historyStats.memMax }}%</b> · 平均 <b>{{ historyStats.memAvg }}%</b></span>
+        <span class="qd-dim">采样点 {{ historyPoints.length }}</span>
+      </div>
+      <HistoryChart v-if="historyPoints.length" :points="historyPoints" />
+      <div v-else class="empty-hint history-empty">
+        暂无历史数据；面板每分钟采样一次，运行一段时间后自动生成
+      </div>
+    </div>
+
     <ModuleNotice
       v-if="showGuideHint"
       title="完成初始化设置"
@@ -151,6 +172,7 @@ import { apiURL } from '@/api/http'
 import { useAppStore } from '@/stores/app'
 import StatCard from '@/components/StatCard.vue'
 import TrendChart from '@/components/TrendChart.vue'
+import HistoryChart from '@/components/HistoryChart.vue'
 import ModuleNotice from '@/components/ModuleNotice.vue'
 import { fmtBytes, fmtSpeed, fmtUptime } from '@/utils/format'
 
@@ -261,6 +283,7 @@ function usageColor(usage: number) {
 onMounted(async () => {
   if (!app.loaded) await app.load().catch(() => {})
   await loadOnce()
+  loadHistory()
   connectStream()
 })
 
@@ -268,6 +291,30 @@ onBeforeUnmount(() => {
   source?.close()
   if (pollTimer) window.clearInterval(pollTimer)
 })
+
+const historyRange = ref('24h')
+const historyPoints = ref<Array<{ t: number; cpu: number; mem: number; rx: number; tx: number }>>([])
+const historyStats = computed(() => {
+  const list = historyPoints.value
+  if (!list.length) return { cpuMax: '0', cpuAvg: '0', memMax: '0', memAvg: '0' }
+  const cpuMax = Math.max(...list.map((p) => p.cpu))
+  const memMax = Math.max(...list.map((p) => p.mem))
+  const cpuAvg = list.reduce((s, p) => s + p.cpu, 0) / list.length
+  const memAvg = list.reduce((s, p) => s + p.mem, 0) / list.length
+  return {
+    cpuMax: cpuMax.toFixed(1),
+    cpuAvg: cpuAvg.toFixed(1),
+    memMax: memMax.toFixed(1),
+    memAvg: memAvg.toFixed(1)
+  }
+})
+
+async function loadHistory() {
+  try {
+    const res = await api.history(historyRange.value)
+    historyPoints.value = res.points || []
+  } catch {}
+}
 </script>
 
 <style scoped lang="scss">

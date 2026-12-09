@@ -37,9 +37,52 @@
 
     <div class="form-wrap">
       <div class="form-card">
-        <h2>登录面板</h2>
-        <p class="hint">请输入管理员账户与密码</p>
-        <el-form :model="form" @submit.prevent="submit">
+        <h2>{{ isUserPanel ? '用户面板' : '登录面板' }}</h2>
+        <p class="hint">{{ isUserPanel ? '使用账户登录，或用认证密钥注册新账户' : '请输入管理员账户与密码' }}</p>
+
+        <el-tabs v-if="isUserPanel" v-model="tab" stretch>
+          <el-tab-pane label="登录" name="login">
+            <el-form :model="form" @submit.prevent="submit">
+              <el-form-item>
+                <el-input v-model="form.username" size="large" placeholder="用户名" :prefix-icon="User" autocomplete="username" />
+              </el-form-item>
+              <el-form-item>
+                <el-input
+                  v-model="form.password"
+                  size="large"
+                  type="password"
+                  placeholder="密码"
+                  show-password
+                  :prefix-icon="Lock"
+                  autocomplete="current-password"
+                  @keyup.enter="submit"
+                />
+              </el-form-item>
+              <el-button type="primary" size="large" class="submit" :loading="loading" @click="submit">登录</el-button>
+            </el-form>
+          </el-tab-pane>
+          <el-tab-pane label="注册" name="register">
+            <el-form :model="regForm" @submit.prevent="submitRegister">
+              <el-form-item>
+                <el-input v-model="regForm.username" size="large" placeholder="用户名（3-32 位）" :prefix-icon="User" />
+              </el-form-item>
+              <el-form-item>
+                <el-input v-model="regForm.password" size="large" type="password" show-password placeholder="密码（至少 6 位）" :prefix-icon="Lock" />
+              </el-form-item>
+              <el-form-item>
+                <el-input v-model="regForm.confirm" size="large" type="password" show-password placeholder="确认密码" :prefix-icon="Lock" />
+              </el-form-item>
+              <el-form-item>
+                <el-input v-model="regForm.pairKey" size="large" placeholder="认证密钥（由主面板生成）" :prefix-icon="Key" />
+              </el-form-item>
+              <el-button type="primary" size="large" class="submit" :loading="registering" @click="submitRegister">
+                注册并登录
+              </el-button>
+            </el-form>
+          </el-tab-pane>
+        </el-tabs>
+
+        <el-form v-else :model="form" @submit.prevent="submit">
           <el-form-item>
             <el-input v-model="form.username" size="large" placeholder="用户名" :prefix-icon="User" autocomplete="username" />
           </el-form-item>
@@ -71,14 +114,19 @@
 import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Lock, User } from '@element-plus/icons-vue'
+import { Key, Lock, User } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
+import { api } from '@/api'
 
 const auth = useAuthStore()
 const router = useRouter()
 const route = useRoute()
 const loading = ref(false)
+const registering = ref(false)
+const tab = ref('login')
 const form = reactive({ username: 'admin', password: '' })
+const regForm = reactive({ username: '', password: '', confirm: '', pairKey: '' })
+const isUserPanel = !!(window as any).__QD_USER_PANEL__
 
 async function submit() {
   if (!form.username || !form.password) {
@@ -93,6 +141,35 @@ async function submit() {
   } catch {
   } finally {
     loading.value = false
+  }
+}
+
+async function submitRegister() {
+  if (regForm.username.trim().length < 3) {
+    ElMessage.warning('用户名至少 3 位')
+    return
+  }
+  if (regForm.password.length < 6) {
+    ElMessage.warning('密码至少 6 位')
+    return
+  }
+  if (regForm.password !== regForm.confirm) {
+    ElMessage.warning('两次输入的密码不一致')
+    return
+  }
+  if (!regForm.pairKey.trim()) {
+    ElMessage.warning('请填写认证密钥')
+    return
+  }
+  registering.value = true
+  try {
+    await api.register({ username: regForm.username.trim(), password: regForm.password, pair_key: regForm.pairKey.trim() })
+    await auth.login(regForm.username.trim(), regForm.password)
+    ElMessage.success('注册成功')
+    router.push('/overview')
+  } catch {
+  } finally {
+    registering.value = false
   }
 }
 </script>

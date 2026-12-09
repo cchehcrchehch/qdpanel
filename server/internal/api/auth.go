@@ -58,9 +58,9 @@ func (a *App) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 // requireOperator 管理员与运维可用，只读账户被拒绝
 func (a *App) requireOperator(next http.HandlerFunc) http.HandlerFunc {
 	return a.requireAuth(func(w http.ResponseWriter, r *http.Request) {
-		role := r.Header.Get("X-Qd-Role")
-		if role != "admin" && role != "operator" {
-			fail(w, http.StatusForbidden, "只读账户无权执行该操作")
+		role := normalizeRole(r.Header.Get("X-Qd-Role"))
+		if role != "admin" && role != "user" {
+			fail(w, http.StatusForbidden, "当前账户无权执行该操作")
 			return
 		}
 		next(w, r)
@@ -70,6 +70,17 @@ func (a *App) requireOperator(next http.HandlerFunc) http.HandlerFunc {
 type loginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	PairKey  string `json:"pair_key"`
+}
+
+func normalizeRole(role string) string {
+	switch role {
+	case "admin":
+		return "admin"
+	case "operator", "viewer", "user", "":
+		return "user"
+	}
+	return "user"
 }
 
 func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -101,17 +112,69 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	a.login.reset(ip)
 	now := time.Now().Unix()
+	role := normalizeRole(user.Role)
 	a.store.Update(func(s *kvstore.State) error {
 		if u, ok := s.Users[req.Username]; ok {
 			u.LastLogin = now
+			u.Role = role
 		}
 		return nil
 	})
-	token := auth.SignJWT(a.jwtSecret(), auth.Claims{Sub: user.Username, Role: user.Role})
+	token := auth.SignJWT(a.jwtSecret(), auth.Claims{Sub: user.Username, Role: role})
 	ok(w, map[string]any{
 		"token": token,
-		"user":  map[string]any{"username": user.Username, "role": user.Role, "last_login": now},
+		"user":  map[string]any{"username": user.Username, "role": role, "last_login": now},
 	})
+}
+
+func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
+	if a.mode != "user" {
+		fail(w, http.StatusBadRequest, "注册仅在子面板开放")
+		return
+	}
+	var req struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+		PairKey  string `json:"pair_key"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	username := strings.TrimSpace(req.Username)
+	if !usernameFormat.MatchString(username) {
+		fail(w, http.StatusBadRequest, "用户名需 3-32 位字母、数字、下划线、中划线或点")
+		return
+	}
+	if len(req.Password) < 6 {
+		fail(w, http.StatusBadRequest, "密码至少 6 位")
+		return
+	}
+	if strings.TrimSpace(req.PairKey) == "" {
+		fail(w, http.StatusBadRequest, "请填写认证密钥")
+		return
+	}
+	if err := a.verifyWithMaster(req.PairKey); err != nil {
+		fail(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	var exists bool
+	a.store.Update(func(s *kvstore.State) error {
+		if _, found := s.Users[username]; found {
+			exists = true
+			return nil
+		}
+		s.Users[username] = &kvstore.User{
+			Username: username, Password: auth.HashPassword(req.Password),
+			Role: "user", CreatedAt: time.Now().Unix(),
+		}
+		return nil
+	})
+	if exists {
+		fail(w, http.StatusConflict, "用户名已存在")
+		return
+	}
+	ok(w, map[string]any{"username": username, "role": "user"})
 }
 
 func (a *App) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -128,12 +191,16 @@ func (a *App) handleMe(w http.ResponseWriter, r *http.Request) {
 	})
 	var entry string
 	a.store.View(func(s *kvstore.State) { entry = s.Settings.SecurityEntry })
+	role := normalizeRole(user.Role)
 	ok(w, map[string]any{
-		"username":    user.Username,
-		"role":        user.Role,
-		"last_login":  user.LastLogin,
+		"username":       user.Username,
+		"role":           role,
+		"note":           user.Note,
+		"pools":          user.Pools,
+		"quota":          user.Quota,
+		"last_login":     user.LastLogin,
 		"security_entry": entry,
-		"version":     Version,
+		"version":        Version,
 	})
 }
 
@@ -258,19 +325,21 @@ func (a *App) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleUsers(w http.ResponseWriter, r *http.Request) {
 	type userView struct {
-		Username  string `json:"username"`
-		Role      string `json:"role"`
-		Note      string `json:"note"`
-		Disabled  bool   `json:"disabled"`
-		CreatedAt int64  `json:"created_at"`
-		LastLogin int64  `json:"last_login"`
+		Username  string        `json:"username"`
+		Role      string        `json:"role"`
+		Note      string        `json:"note"`
+		Disabled  bool          `json:"disabled"`
+		Pools     []string      `json:"pools"`
+		Quota     kvstore.Quota `json:"quota"`
+		CreatedAt int64         `json:"created_at"`
+		LastLogin int64         `json:"last_login"`
 	}
 	var list []userView
 	a.store.View(func(s *kvstore.State) {
 		for _, u := range s.Users {
 			list = append(list, userView{
-				Username: u.Username, Role: u.Role, Note: u.Note, Disabled: u.Disabled,
-				CreatedAt: u.CreatedAt, LastLogin: u.LastLogin,
+				Username: u.Username, Role: normalizeRole(u.Role), Note: u.Note, Disabled: u.Disabled,
+				Pools: u.Pools, Quota: u.Quota, CreatedAt: u.CreatedAt, LastLogin: u.LastLogin,
 			})
 		}
 	})
@@ -278,10 +347,12 @@ func (a *App) handleUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 type createUserRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
-	Role     string `json:"role"`
-	Note     string `json:"note"`
+	Username string        `json:"username"`
+	Password string        `json:"password"`
+	Role     string        `json:"role"`
+	Note     string        `json:"note"`
+	Pools    []string      `json:"pools"`
+	Quota    kvstore.Quota `json:"quota"`
 }
 
 func (a *App) handleCreateUser(w http.ResponseWriter, r *http.Request) {
@@ -297,6 +368,7 @@ func (a *App) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	if req.Role == "" {
 		req.Role = "user"
 	}
+	req.Role = normalizeRole(req.Role)
 	var exists bool
 	a.store.Update(func(s *kvstore.State) error {
 		if _, found := s.Users[req.Username]; found {
@@ -305,7 +377,7 @@ func (a *App) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		}
 		s.Users[req.Username] = &kvstore.User{
 			Username: req.Username, Password: auth.HashPassword(req.Password),
-			Role: req.Role, Note: req.Note, CreatedAt: time.Now().Unix(),
+			Role: req.Role, Note: req.Note, Pools: req.Pools, Quota: req.Quota, CreatedAt: time.Now().Unix(),
 		}
 		return nil
 	})
@@ -317,10 +389,12 @@ func (a *App) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateUserRequest struct {
-	Password string  `json:"password"`
-	Role     string  `json:"role"`
-	Note     *string `json:"note"`
-	Disabled *bool   `json:"disabled"`
+	Password string          `json:"password"`
+	Role     string          `json:"role"`
+	Note     *string         `json:"note"`
+	Disabled *bool           `json:"disabled"`
+	Pools    *[]string       `json:"pools"`
+	Quota    *kvstore.Quota  `json:"quota"`
 }
 
 func (a *App) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
@@ -334,8 +408,8 @@ func (a *App) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "密码至少 6 位")
 		return
 	}
-	if req.Role != "" && req.Role != "admin" && req.Role != "operator" && req.Role != "viewer" {
-		fail(w, http.StatusBadRequest, "角色仅支持 admin / operator / viewer")
+	if req.Role != "" && req.Role != "admin" && req.Role != "user" && req.Role != "operator" && req.Role != "viewer" {
+		fail(w, http.StatusBadRequest, "角色仅支持 admin / user")
 		return
 	}
 	current := r.Header.Get("X-Qd-User")
@@ -343,7 +417,7 @@ func (a *App) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "不能禁用当前登录账户")
 		return
 	}
-	if name == current && req.Role != "" && req.Role != "admin" {
+	if name == current && req.Role != "" && normalizeRole(req.Role) != "admin" {
 		fail(w, http.StatusBadRequest, "不能降低当前登录账户的管理员角色")
 		return
 	}
@@ -358,13 +432,19 @@ func (a *App) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 			u.Password = auth.HashPassword(req.Password)
 		}
 		if req.Role != "" {
-			u.Role = req.Role
+			u.Role = normalizeRole(req.Role)
 		}
 		if req.Note != nil {
 			u.Note = *req.Note
 		}
 		if req.Disabled != nil {
 			u.Disabled = *req.Disabled
+		}
+		if req.Pools != nil {
+			u.Pools = *req.Pools
+		}
+		if req.Quota != nil {
+			u.Quota = *req.Quota
 		}
 		return nil
 	})

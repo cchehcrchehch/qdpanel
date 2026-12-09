@@ -69,7 +69,7 @@ func (a *App) handlePortalRegister(w http.ResponseWriter, r *http.Request) {
 		s.Users[username] = &kvstore.User{
 			Username:  username,
 			Password:  auth.HashPassword(req.Password),
-			Role:      "viewer",
+			Role:      "user",
 			Note:      strings.TrimSpace(req.Note),
 			CreatedAt: time.Now().Unix(),
 		}
@@ -79,5 +79,6 @@ func (a *App) handlePortalRegister(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "用户名已存在")
 		return
 	}
-	ok(w, map[string]any{"username": username, "role": "viewer"})
+	item := a.createPairKey("注册:"+username, username)
+	ok(w, map[string]any{"username": username, "role": "user", "pair_key": item.Key})
 }

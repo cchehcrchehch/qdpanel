@@ -30,7 +30,7 @@
 
 set -eu
 
-QDP_VERSION="1.2.0"
+QDP_VERSION="1.3.0"
 REPO_SLUG="cchehcrchehch/qdpanel"
 GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
@@ -675,6 +675,246 @@ add_to_datacenter() {
     printf '    模式  本地/多地数据中心统一管理\n'
 }
 
+# ---------- 菜单辅助 ----------
+os_release_name() {
+    if [ -f /etc/os-release ]; then
+        . /etc/os-release 2>/dev/null || true
+        printf '%s' "${PRETTY_NAME:-Linux}"
+    else
+        uname -o 2>/dev/null || echo Linux
+    fi
+}
+
+cpu_model() {
+    awk -F: '/model name|Model|Hardware/ { gsub(/^ +| +$/, "", $2); print $2; exit }' /proc/cpuinfo 2>/dev/null || echo '-'
+}
+
+mem_summary() {
+    if need_cmd free; then
+        free -h 2>/dev/null | awk 'NR==2 { print $3" / "$2 }'
+    else
+        awk '/MemTotal/ { t=$2 } /MemAvailable/ { a=$2 } END { if (t>0) printf "%.1f / %.1f GiB", (t-a)/1048576, t/1048576 }' /proc/meminfo 2>/dev/null || echo '-'
+    fi
+}
+
+disk_summary() {
+    df -h / 2>/dev/null | awk 'NR==2 { print $3" / "$2" ("$5")" }'
+}
+
+public_ip_quick() {
+    if need_cmd curl; then
+        curl -s --max-time 5 https://api.ipify.org 2>/dev/null || echo '-'
+    elif need_cmd wget; then
+        wget -qO- -T 5 https://api.ipify.org 2>/dev/null || echo '-'
+    else
+        echo '-'
+    fi
+}
+
+random_pass() {
+    head -c 8 /dev/urandom 2>/dev/null | base64 2>/dev/null | tr -d '/+=' | cut -c1-10
+}
+
+pkg_or() {
+    if [ "$(detect_pm)" = "apk" ]; then printf '%s' "$1"; else printf '%s' "$2"; fi
+}
+
+app_pkg_of() {
+    case "$1" in
+        1) echo htop ;; 2) echo vim ;; 3) echo git ;; 4) echo curl ;;
+        5) echo wget ;; 6) echo jq ;; 7) echo tmux ;; 8) echo socat ;;
+        9) echo lsof ;; 10) echo unzip ;; *) echo "" ;;
+    esac
+}
+
+service_restart_hint() {
+    printf '  提示：若面板已在运行，需重启生效：sh %s restart\n' "$INSTALL_DIR/qdcop.sh"
+}
+
+payload_path() {
+    p=$(find_payload 2>/dev/null) || p=""
+    if [ -z "$p" ]; then
+        p=$(download_payload 2>/dev/null) || p=""
+    fi
+    printf '%s' "$p"
+}
+
+install_frontend_only() {
+    p=$(payload_path)
+    [ -z "$p" ] && die "未找到安装包"
+    tmpd=$(mktemp -d 2>/dev/null || echo "/tmp/qdfe.$$")
+    mkdir -p "$tmpd"
+    tar -xzf "$p" -C "$tmpd" || die "解压失败"
+    [ -d "$tmpd/webdist" ] || die "安装包内不含 webdist"
+    mkdir -p "$INSTALL_DIR"
+    rm -rf "$WEB_DIR"
+    cp -R "$tmpd/webdist" "$WEB_DIR"
+    rm -rf "$tmpd"
+    ok "前端已安装到 $WEB_DIR"
+    service_restart_hint
+}
+
+install_backend_only() {
+    p=$(payload_path)
+    [ -z "$p" ] && die "未找到安装包"
+    tmpd=$(mktemp -d 2>/dev/null || echo "/tmp/qdbe.$$")
+    mkdir -p "$tmpd"
+    tar -xzf "$p" -C "$tmpd" || die "解压失败"
+    [ -f "$tmpd/qdpanel-server" ] || die "安装包内不含后端文件"
+    mkdir -p "$INSTALL_DIR" "$DATA_DIR"
+    install -m 755 "$tmpd/qdpanel-server" "$BIN" 2>/dev/null || { cp "$tmpd/qdpanel-server" "$BIN"; chmod 755 "$BIN"; }
+    rm -rf "$tmpd"
+    setup_service
+    start_panel
+    ok "后端已安装并启动"
+}
+
+docker_ready() {
+    if ! need_cmd docker; then
+        warn "Docker 未安装，请先在应用市场或面板中安装"
+        return 1
+    fi
+    if ! docker ps >/dev/null 2>&1; then
+        warn "Docker 守护进程未运行，请先启动 docker 服务"
+        return 1
+    fi
+    return 0
+}
+
+docker_list_containers() {
+    docker_ready || return 0
+    step "容器列表"
+    printf '  %-24s %-30s %-14s %s\n' "名称" "镜像" "状态" "端口"
+    docker ps -a --format '{{.Names}}|{{.Image}}|{{.Status}}|{{.Ports}}' | while IFS='|' read -r name image status ports; do
+        printf '  %-24s %-30s %-14s %s\n' "$name" "$image" "$status" "$ports"
+    done
+}
+
+docker_run_simple() {
+    label="$1"; image="$2"; args="$3"; cname="$4"
+    log "拉取镜像 $image"
+    if ! docker pull "$image" >/dev/null 2>&1; then
+        warn "镜像拉取失败，请检查网络或镜像源"
+        return 1
+    fi
+    if docker ps -a --format '{{.Names}}' | grep -qx "$cname"; then
+        warn "容器 $cname 已存在，已跳过创建"
+        return 0
+    fi
+    if docker run -d --name "$cname" --restart unless-stopped $args "$image" >/dev/null 2>&1; then
+        ok "$label 已启动（容器 $cname）"
+    else
+        warn "$label 启动失败"
+    fi
+}
+
+docker_market() {
+    docker_ready || return 0
+    step "容器应用市场"
+    printf '   1) Nginx     2) Redis      3) MySQL      4) PostgreSQL\n'
+    printf '   5) MongoDB   6) Portainer  7) 自定义镜像\n'
+    c=$(ask_value "请选择" "")
+    case "$c" in
+        1) docker_run_simple "Nginx" "nginx:latest" "-p 8080:80" "web-nginx" ;;
+        2) docker_run_simple "Redis" "redis:7-alpine" "-p 6379:6379" "redis" ;;
+        3) pw=$(random_pass); docker_run_simple "MySQL" "mysql:8" "-e MYSQL_ROOT_PASSWORD=$pw -p 3306:3306" "mysql"; printf '  MySQL root 初始密码：%s\n' "$pw" ;;
+        4) pw=$(random_pass); docker_run_simple "PostgreSQL" "postgres:16" "-e POSTGRES_PASSWORD=$pw -p 5432:5432" "postgres"; printf '  PostgreSQL 初始密码：%s\n' "$pw" ;;
+        5) docker_run_simple "MongoDB" "mongo:7" "-p 27017:27017" "mongo" ;;
+        6) docker_run_simple "Portainer" "portainer/portainer-ce:latest" "-p 9000:9000 -v /var/run/docker.sock:/var/run/docker.sock" "portainer" ;;
+        7) img=$(ask_value "镜像名（如 nginx:latest）" ""); [ -n "$img" ] && docker pull "$img" ;;
+    esac
+}
+
+docker_remove_container() {
+    docker_ready || return 0
+    docker ps -a --format '  {{.Names}}  ({{.Status}})' | head -30
+    name=$(ask_value "要卸载的容器名" "")
+    [ -z "$name" ] && return 0
+    if ask_yn "确认删除容器 $name" n; then
+        docker rm -f "$name" >/dev/null 2>&1 && ok "已删除 $name" || warn "删除失败"
+    fi
+}
+
+docker_check_update() {
+    docker_ready || return 0
+    step "检查容器更新"
+    docker ps --format '{{.Names}}|{{.Image}}' | while IFS='|' read -r name image; do
+        old_id=$(docker inspect --format '{{.Image}}' "$name" 2>/dev/null)
+        docker pull "$image" >/dev/null 2>&1 || { warn "$name 拉取失败（$image）"; continue; }
+        new_id=$(docker image inspect --format '{{.Id}}' "$image" 2>/dev/null)
+        if [ "$old_id" = "$new_id" ]; then
+            printf '  最新    %-20s %s\n' "$name" "$image"
+        else
+            printf '  可更新  %-20s %s（重建容器后生效）\n' "$name" "$image"
+        fi
+    done
+}
+
+install_user_panel() {
+    require_root
+    if [ -f "/opt/qdpanel/qdpanel-server" ] || [ -f "/opt/qdpanel/qdcop.sh" ]; then
+        die "本机已安装主面板（/opt/qdpanel），用户子面板必须部署在另一台服务器"
+    fi
+    if pgrep -f "qdpanel-server" >/dev/null 2>&1; then
+        die "检测到主面板进程正在运行，用户子面板必须部署在另一台服务器"
+    fi
+
+    UP_DIR="/opt/qdpanel-user"
+    UP_DATA="$UP_DIR/data"
+    UP_BIN="$UP_DIR/qdpanel-server"
+    UP_WEB="$UP_DIR/webdist"
+    UP_PORT="${QDP_USER_PORT:-8091}"
+    master_url=$(ask_value "主面板地址（用于关联认证，如 http://1.2.3.4:8090）" "${QDP_MASTER:-}")
+    if [ -z "$master_url" ]; then
+        die "必须填写主面板地址：子面板需要向主面板校验认证密钥"
+    fi
+
+    step "安装用户子面板（仅用户视图，无管理功能）"
+    p=$(payload_path)
+    [ -z "$p" ] && die "未找到安装包"
+    tmpd=$(mktemp -d 2>/dev/null || echo "/tmp/qdup.$$")
+    mkdir -p "$tmpd"
+    tar -xzf "$p" -C "$tmpd" || die "解压失败"
+    [ -f "$tmpd/qdpanel-server" ] || die "安装包内不含后端文件"
+    mkdir -p "$UP_DIR" "$UP_DATA"
+    install -m 755 "$tmpd/qdpanel-server" "$UP_BIN" 2>/dev/null || { cp "$tmpd/qdpanel-server" "$UP_BIN"; chmod 755 "$UP_BIN"; }
+    if [ -d "$tmpd/webdist" ]; then
+        rm -rf "$UP_WEB"
+        cp -R "$tmpd/webdist" "$UP_WEB"
+    fi
+    rm -rf "$tmpd"
+
+    if [ -d /run/systemd/system ]; then
+        cat > /etc/systemd/system/qdpanel-user.service <<EOF
+[Unit]
+Description=QdPanel User Panel
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=$UP_BIN -mode user -master $master_url -addr 0.0.0.0:$UP_PORT -data $UP_DATA -web $UP_WEB
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
+EOF
+        systemctl daemon-reload
+        systemctl enable qdpanel-user >/dev/null 2>&1 || true
+        systemctl restart qdpanel-user
+    else
+        nohup "$UP_BIN" -mode user -master "$master_url" -addr "0.0.0.0:$UP_PORT" -data "$UP_DATA" -web "$UP_WEB" \
+            > "$UP_DIR/panel.log" 2>&1 &
+        echo $! > "$UP_DIR/qdpanel.pid"
+    fi
+
+    ok "用户子面板已安装到 $UP_DIR"
+    printf '  访问地址  http://%s:%s/\n' "$(detect_ip)" "$UP_PORT"
+    printf '  主面板    %s\n' "$master_url"
+    printf '  使用方式  用主面板生成的认证密钥在子面板注册账户后登录\n'
+}
+
 # ---------- 交互菜单 ----------
 service_menu() {
     printf '  1) 启动  2) 停止  3) 重启  4) 状态\n'
@@ -707,40 +947,209 @@ do_uninstall() {
 
 main_menu() {
     while :; do
-        printf '\n%s======== QdPanel 管理菜单 ========%s\n' "$c_info" "$c_off"
-        printf '   1) 安装 / 重新安装（含组件选择）\n'
-        printf '   2) 更新面板与脚本\n'
-        printf '   3) 查看面板信息\n'
-        printf '   4) 选择安装组件\n'
-        printf '   5) 加入数据中心群组\n'
-        printf '   6) 安装常用 Linux 工具\n'
-        printf '   7) 更新脚本自身\n'
-        printf '   8) 复制到其他服务器的命令\n'
-        printf '   9) 服务控制（启动/停止/重启/状态）\n'
-        printf '  10) 重置管理员密码\n'
-        printf '  11) 卸载\n'
-        printf '   0) 退出\n'
-        choice=$(ask_value "请选择" "")
+        printf '\n'
+        printf '%s========================================%s\n' "$c_info" "$c_off"
+        printf '          QdPanel 管理脚本  v%s\n' "$QDP_VERSION"
+        printf '          命令行输入 qd 快速启动脚本\n'
+        printf '%s----------------------------------------%s\n' "$c_info" "$c_off"
+        printf '  1.    系统信息查询\n'
+        printf '  2.    更新软件包\n'
+        printf '  3.    安装 QdPanel 管理面板\n'
+        printf '  4.    用脚本管理服务器\n'
+        printf '  5.    生成本机接入凭据\n'
+        printf '%s----------------------------------------%s\n' "$c_info" "$c_off"
+        printf '  0.0   更新脚本\n'
+        printf '  0.    退出脚本\n'
+        printf '%s----------------------------------------%s\n' "$c_info" "$c_off"
+        choice=$(ask_value "请输入你的选择" "")
         case "$choice" in
-            1) do_install ;;
-            2) do_update ;;
-            3) show_panel_info ;;
-            4) require_root; choose_components; apply_components ;;
-            5) add_to_datacenter ;;
-            6) install_common_tools ;;
-            7) self_update ;;
-            8) copy_script ;;
-            9) service_menu ;;
-            10)
-                require_root
-                newpwd=$(ask_secret "新密码")
-                [ -n "$newpwd" ] && "$BIN" -data "$DATA_DIR" -reset-password "$newpwd"
-                ;;
-            11) if ask_yn "确认卸载面板及全部数据" n; then do_uninstall; fi ;;
-            0|"") log "退出"; break ;;
+            1) menu_system_info ;;
+            2) require_root; update_index; ok "软件包索引已更新" ;;
+            3) menu_install ;;
+            4) menu_manage ;;
+            5) gen_cluster_credential ;;
+            0.0) self_update ;;
+            0|"") log "退出脚本"; break ;;
             *) warn "无效选项：$choice" ;;
         esac
     done
+}
+
+menu_system_info() {
+    step "系统信息查询"
+    printf '  主机名    %s\n' "$(hostname 2>/dev/null || echo -)"
+    printf '  操作系统  %s\n' "$(os_release_name)"
+    printf '  内核      %s\n' "$(uname -r 2>/dev/null || echo -)"
+    printf '  架构      %s\n' "$(uname -m 2>/dev/null || echo -)"
+    printf '  CPU       %s\n' "$(cpu_model)"
+    printf '  内存      %s\n' "$(mem_summary)"
+    printf '  磁盘      %s\n' "$(disk_summary)"
+    printf '  内网 IP   %s\n' "$(detect_ip)"
+    printf '  公网 IP   %s\n' "$(public_ip_quick)"
+    if need_cmd uptime; then
+        printf '  运行时长  %s\n' "$(uptime -p 2>/dev/null || uptime | sed 's/.*up //;s/, *[0-9]* user.*//')"
+    fi
+    if [ -f "$BIN" ]; then
+        show_panel_info
+    fi
+}
+
+menu_install() {
+    while :; do
+        step "安装 QdPanel 管理面板"
+        printf '  1. 安装完整的管理面板（前端 + 后端）\n'
+        printf '  2. 仅安装前端（webdist）\n'
+        printf '  3. 仅安装后端（可执行文件 + 服务）\n'
+        printf '  4. 安装用户子面板（独立服务器，需主面板才能运行，不可同机）\n'
+        printf '  0. 返回上级\n'
+        c=$(ask_value "请选择" "")
+        case "$c" in
+            1) do_install; return ;;
+            2) require_root; install_frontend_only; return ;;
+            3) require_root; install_backend_only; return ;;
+            4) install_user_panel; return ;;
+            0|"") return ;;
+            *) warn "无效选项：$c" ;;
+        esac
+    done
+}
+
+menu_manage() {
+    while :; do
+        step "用脚本管理服务器"
+        printf '  1. Docker 管理\n'
+        printf '  2. 应用市场\n'
+        printf '  3. 虚拟化管理\n'
+        printf '  0. 返回上级\n'
+        c=$(ask_value "请选择" "")
+        case "$c" in
+            1) menu_docker ;;
+            2) menu_apps ;;
+            3) menu_vm ;;
+            0|"") return ;;
+            *) warn "无效选项：$c" ;;
+        esac
+    done
+}
+
+menu_docker() {
+    while :; do
+        step "Docker 管理"
+        printf '  1. 查看所有容器\n'
+        printf '  2. 容器应用市场\n'
+        printf '  3. 卸载容器\n'
+        printf '  4. 检查容器更新\n'
+        printf '  0. 返回上级\n'
+        c=$(ask_value "请选择" "")
+        case "$c" in
+            1) docker_list_containers ;;
+            2) docker_market ;;
+            3) docker_remove_container ;;
+            4) docker_check_update ;;
+            0|"") return ;;
+            *) warn "无效选项：$c" ;;
+        esac
+    done
+}
+
+menu_apps() {
+    step "应用市场（常用 Linux 软件）"
+    printf '   1) htop    2) vim     3) git     4) curl\n'
+    printf '   5) wget    6) jq      7) tmux    8) socat\n'
+    printf '   9) lsof   10) unzip  11) nftables  12) btop\n'
+    printf '   13) 全部安装\n'
+    sel=$(ask_value "输入编号（空格分隔）" "")
+    [ -z "$sel" ] && return 0
+    pkgs=""
+    for n in $sel; do
+        case "$n" in
+            1|2|3|4|5|6|7|8|9|10) pkgs="$pkgs $(app_pkg_of "$n")" ;;
+            11) pkgs="$pkgs $(pkg_or 'nftables' 'nftables')" ;;
+            12) pkgs="$pkgs $(pkg_or 'btop' 'btop')" ;;
+            13) pkgs="htop vim git curl wget jq tmux socat lsof unzip" ;;
+        esac
+    done
+    [ -z "$pkgs" ] && return 0
+    log "安装：$pkgs"
+    pkg_install $pkgs >/dev/null 2>&1 || warn "部分软件安装失败"
+    ok "应用安装完成"
+}
+
+menu_vm() {
+    step "虚拟化管理"
+    if ! need_cmd virsh; then
+        warn "KVM / libvirt 未安装，可在面板「应用市场 → KVM」安装"
+        return 0
+    fi
+    if ! virsh list --all >/dev/null 2>&1; then
+        warn "libvirt 服务未运行，无法读取虚拟机"
+        return 0
+    fi
+    virsh list --all | sed 's/^/  /'
+    printf '  1. 启动虚拟机   2. 关闭虚拟机   3. 强制关机   4. 快照列表\n'
+    c=$(ask_value "请选择（0 返回）" "")
+    case "$c" in
+        1|2|3)
+            name=$(ask_value "虚拟机名称" "")
+            [ -z "$name" ] && return 0
+            case "$c" in
+                1) virsh start "$name" ;;
+                2) virsh shutdown "$name" ;;
+                3) virsh destroy "$name" ;;
+            esac
+            ;;
+        4)
+            name=$(ask_value "虚拟机名称" "")
+            [ -n "$name" ] && virsh snapshot-list "$name" | sed 's/^/  /'
+            ;;
+    esac
+}
+
+# ---------- 集群接入凭据 ----------
+gen_cluster_credential() {
+    step "生成本机接入凭据"
+    if [ ! -f "$BIN" ]; then
+        warn "未检测到面板后端（$BIN），请先执行「3 → 3 仅安装后端」或「3 → 1 安装完整面板」"
+        return 0
+    fi
+    if ! need_cmd curl; then
+        warn "缺少 curl，无法调用面板接口"
+        return 0
+    fi
+    if ! service_running && ! curl -fsS --max-time 5 "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then
+        warn "面板未运行，正在尝试启动…"
+        start_panel || true
+        sleep 2
+    fi
+
+    base="http://127.0.0.1:$PORT"
+    entry=$(security_entry)
+    [ -n "$entry" ] && base="$base/$entry"
+    url="${QDP_PANEL_URL:-$(ask_value "面板地址（含安全入口时需填写完整）" "$base")}"
+    user="${QDP_ADMIN_USER:-$(ask_value "管理员账户" "admin")}"
+    pass="${QDP_ADMIN_PASS:-$(ask_secret "管理员密码")}"
+    [ -z "$pass" ] && { warn "密码不能为空"; return 0; }
+
+    escaped=$(printf '%s' "$pass" | sed 's/\\/\\\\/g; s/"/\\"/g')
+    payload=$(printf '{"username":"%s","password":"%s"}' "$user" "$escaped")
+    resp=$(curl -fsS --max-time 10 -X POST "$url/api/auth/login" -H 'Content-Type: application/json' -d "$payload" 2>/dev/null) || {
+        warn "登录失败：无法连接 $url"
+        return 0
+    }
+    token=$(printf '%s' "$resp" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p' | head -n 1)
+    [ -z "$token" ] && { warn "登录失败：账户或密码不正确"; return 0; }
+
+    resp2=$(curl -fsS --max-time 10 -X POST "$url/api/cluster/access-token" -H "Authorization: Bearer $token" 2>/dev/null)
+    cred=$(printf '%s' "$resp2" | sed -n 's/.*"credential":"\([^"]*\)".*/\1/p' | sed 's/\\n/\n/g')
+    [ -z "$cred" ] && { warn "生成失败：$resp2"; return 0; }
+    expires=$(printf '%s' "$resp2" | sed -n 's/.*"expires_at":\([0-9]*\).*/\1/p')
+
+    printf '\n%s本机接入凭据（5 分钟内有效，一次性）%s\n\n' "$c_ok" "$c_off"
+    printf '%s\n\n' "$cred"
+    if [ -n "$expires" ]; then
+        printf '  到期时间  %s\n' "$(date -d "@$expires" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo "$expires")"
+    fi
+    printf '  使用方式  在另一台面板的「集群管理 → 添加主机」粘贴该凭据\n'
 }
 
 # ---------- 脚本更新 / 复制 ----------
@@ -850,6 +1259,7 @@ case "${1:-}" in
         apply_components
         ;;
     node)           add_to_datacenter ;;
+    credential)     gen_cluster_credential ;;
     self-update)    self_update ;;
     copy)           copy_script ;;
     start)          require_root; start_panel ;;
@@ -873,6 +1283,6 @@ case "${1:-}" in
         sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
         ;;
     *)
-        die "未知命令：$1（可用：install|update|info|tools|components|node|self-update|copy|start|stop|restart|status|reset-password|uninstall）"
+        die "未知命令：$1（可用：install|update|info|tools|components|node|credential|self-update|copy|start|stop|restart|status|reset-password|uninstall）"
         ;;
 esac

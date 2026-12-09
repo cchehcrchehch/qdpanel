@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -55,7 +56,20 @@ type Summary struct {
 	CPUTotal    int    `json:"cpu_total"`
 }
 
+func demoDocker() bool { return os.Getenv("QDP_DEMO_DOCKER") == "1" }
+
+func demoContainers() []Container {
+	return []Container{
+		{ID: "a1b2c3d4e5f6", Name: "web-nginx", Image: "nginx:1.27", State: "running", Status: "Up 3 days", Ports: "0.0.0.0:80->80/tcp", CreatedAt: "2026-12-05", RunningFor: "3 days", CPU: 1.2, MemUsage: 20 << 20, MemLimit: 2 << 30, MemPercent: 1.0, NetIO: "12MB / 3MB"},
+		{ID: "f6e5d4c3b2a1", Name: "db-mysql", Image: "mysql:8.0", State: "running", Status: "Up 3 days (healthy)", Ports: "0.0.0.0:3306->3306/tcp", CreatedAt: "2026-12-05", RunningFor: "3 days", CPU: 0.8, MemUsage: 320 << 20, MemLimit: 4 << 30, MemPercent: 7.8, NetIO: "5MB / 8MB"},
+		{ID: "0a1b2c3d4e5f", Name: "redis-cache", Image: "redis:7-alpine", State: "exited", Status: "Exited (0) 2 hours ago", Ports: "6379/tcp", CreatedAt: "2026-12-01"},
+	}
+}
+
 func Available() bool {
+	if demoDocker() {
+		return true
+	}
 	if !procutil.Exists("docker") {
 		return false
 	}
@@ -64,6 +78,9 @@ func Available() bool {
 }
 
 func List() ([]Container, error) {
+	if demoDocker() {
+		return demoContainers(), nil
+	}
 	out, err := procutil.Run(8*time.Second, "docker", "ps", "-a", "--format", "{{json .}}")
 	if err != nil {
 		return nil, ErrUnavailable
@@ -96,6 +113,13 @@ func List() ([]Container, error) {
 }
 
 func Stats() map[string]Container {
+	if demoDocker() {
+		result := map[string]Container{}
+		for _, c := range demoContainers() {
+			result[c.Name] = c
+		}
+		return result
+	}
 	out, err := procutil.Run(8*time.Second, "docker", "stats", "--no-stream", "--format", "{{json .}}")
 	if err != nil {
 		return nil
@@ -149,6 +173,13 @@ func Action(id, action string) error {
 }
 
 func Images() ([]Image, error) {
+	if demoDocker() {
+		return []Image{
+			{ID: "sha256:9b1f", Repo: "nginx", Tag: "1.27", Size: "192MB", Created: "2 weeks ago"},
+			{ID: "sha256:4c2e", Repo: "mysql", Tag: "8.0", Size: "785MB", Created: "3 weeks ago"},
+			{ID: "sha256:7d3a", Repo: "redis", Tag: "7-alpine", Size: "41MB", Created: "1 month ago"},
+		}, nil
+	}
 	out, err := procutil.Run(8*time.Second, "docker", "images", "--format", "{{json .}}")
 	if err != nil {
 		return nil, ErrUnavailable
@@ -176,6 +207,9 @@ func Images() ([]Image, error) {
 }
 
 func Logs(id string, tail int) (string, error) {
+	if demoDocker() {
+		return fmt.Sprintf("[demo] container %s logs\n2026-12-09 10:00:01 server started\n2026-12-09 10:00:02 listening on :80\n2026-12-09 12:00:00 GET /healthz 200", id), nil
+	}
 	out, err := procutil.Run(10*time.Second, "docker", "logs", "--tail", strconv.Itoa(tail), id)
 	if err != nil && out == "" {
 		return "", errors.New("读取容器日志失败")
@@ -185,6 +219,12 @@ func Logs(id string, tail int) (string, error) {
 
 func SummaryOf() Summary {
 	s := Summary{}
+	if demoDocker() {
+		return Summary{
+			Available: true, Version: "27.3.1 (demo)", Containers: 3, Running: 2, Paused: 0, Stopped: 1,
+			Images: 3, Driver: "overlay2", RootDir: "/var/lib/docker", MemTotal: 8 << 30, CPUTotal: 4,
+		}
+	}
 	if !Available() {
 		return s
 	}

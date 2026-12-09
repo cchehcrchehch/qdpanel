@@ -24,7 +24,8 @@ export const useAppStore = defineStore('app', {
     virtualized: false,
     settings: null as Setting | null,
     loaded: false,
-    theme: initialTheme() as ThemeMode
+    theme: initialTheme() as ThemeMode,
+    nested: { supported: false, enabled: false, reason: '' }
   }),
   getters: {
     proMode: (state) => !!state.settings?.pro_mode,
@@ -65,13 +66,24 @@ export const useAppStore = defineStore('app', {
       }
     },
     async load() {
-      const [cap, settings] = await Promise.all([api.capabilities(), api.settings()])
+      const cap = await api.capabilities()
       this.features = cap.features
       this.virtualized = cap.virtualized
-      this.settings = settings
+      try {
+        this.settings = await api.settings()
+      } catch {
+        this.settings = null
+      }
       this.loaded = true
-      const serverTheme: ThemeMode = settings.theme === 'light' ? 'light' : 'dark'
+      const serverTheme: ThemeMode = this.settings && this.settings.theme === 'light' ? 'light' : this.theme
       this.applyTheme(serverTheme)
+      this.loadNested().catch(() => {})
+    },
+    async loadNested() {
+      try {
+        const s = await api.kvmNested()
+        this.nested = { supported: !!s.supported, enabled: !!s.enabled, reason: s.reason || '' }
+      } catch {}
     },
     async refresh() {
       const cap = await api.capabilities()

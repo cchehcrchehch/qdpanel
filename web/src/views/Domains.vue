@@ -89,6 +89,8 @@
           <el-select v-model="form.provider" style="width: 100%">
             <el-option label="Cloudflare" value="cloudflare" />
             <el-option label="DNSPod / 腾讯云" value="dnspod" />
+            <el-option label="阿里云 DNS" value="aliyun" />
+            <el-option label="华为云 DNS" value="huaweicloud" />
             <el-option label="NameSilo" value="namesilo" />
             <el-option label="通用 Webhook（Lucky 等）" value="webhook" />
           </el-select>
@@ -110,10 +112,10 @@
             :placeholder="form.has_token ? '已保存，留空不修改' : tokenHint"
           />
         </el-form-item>
-        <el-form-item v-if="form.provider === 'cloudflare'" label="Zone ID">
+        <el-form-item v-if="form.provider === 'cloudflare' || form.provider === 'huaweicloud'" label="Zone ID">
           <el-input v-model="form.zone_id" placeholder="可选，留空自动查询" />
         </el-form-item>
-        <el-form-item v-if="form.provider === 'cloudflare'" label="Record ID">
+        <el-form-item v-if="form.provider === 'cloudflare' || form.provider === 'huaweicloud' || form.provider === 'aliyun'" label="Record ID">
           <el-input v-model="form.record_id" placeholder="可选，留空自动查询" />
         </el-form-item>
         <el-form-item v-if="form.provider === 'webhook'" label="Webhook">
@@ -168,6 +170,8 @@ const tokenHint = computed(() => {
   if (form.provider === 'cloudflare') return 'Cloudflare API Token（Zone.DNS 编辑权限）'
   if (form.provider === 'dnspod') return 'DNSPod 登录令牌，格式 ID,Token'
   if (form.provider === 'namesilo') return 'NameSilo API Key'
+  if (form.provider === 'aliyun') return 'AccessKeyId,AccessKeySecret'
+  if (form.provider === 'huaweicloud') return 'AccessKey,SecretKey'
   return 'API Token'
 })
 
@@ -179,13 +183,25 @@ const providerHint = computed(() => {
       return 'DNSPod：填写完整域名（如 home.example.com），Token 为「ID,Token」格式，留空 Record ID 时自动匹配子域记录。'
     case 'namesilo':
       return 'NameSilo：填写完整域名，Token 为账号 API Key（需在账号中开启 API）。'
+    case 'aliyun':
+      return '阿里云 DNS：填写完整域名；Token 为「AccessKeyId,AccessKeySecret」，建议使用仅授权 AliyunDNSFullAccess 的 RAM 子账号。'
+    case 'huaweicloud':
+      return '华为云 DNS：填写完整域名；Token 为「AccessKey,SecretKey」，Zone ID 可留空自动查询，需 DNS 服务权限。'
     default:
       return '通用 Webhook：GET 请求，支持 {ip} 与 {domain} 占位符，可直接对接 Lucky 等 DDNS 服务。'
   }
 })
 
 function providerLabel(p: string) {
-  return p === 'cloudflare' ? 'Cloudflare' : p === 'dnspod' ? 'DNSPod' : p === 'namesilo' ? 'NameSilo' : 'Webhook'
+  const map: Record<string, string> = {
+    cloudflare: 'Cloudflare',
+    dnspod: 'DNSPod',
+    namesilo: 'NameSilo',
+    aliyun: '阿里云 DNS',
+    huaweicloud: '华为云 DNS',
+    webhook: 'Webhook'
+  }
+  return map[p] || p
 }
 
 async function load() {

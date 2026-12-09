@@ -11,8 +11,8 @@ export const useAuthStore = defineStore('auth', {
     loggedIn: (s) => !!s.token
   },
   actions: {
-    async login(username: string, password: string) {
-      const res = await api.login(username, password)
+    async login(username: string, password: string, pairKey = '') {
+      const res = await api.login(username, password, pairKey)
       this.token = res.token
       this.user = res.user
       localStorage.setItem(TOKEN_KEY, res.token)

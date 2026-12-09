@@ -40,6 +40,9 @@
       <span class="dot"></span>
       <span>v{{ version }}</span>
       <span class="host">{{ hostname }}</span>
+      <button class="desktop-btn" title="切换到桌面模式" @click="$router.push('/desktop')">
+        <el-icon><Monitor /></el-icon>
+      </button>
     </div>
   </div>
 </template>
@@ -47,7 +50,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
-  Box, Compass, Connection, Cpu, DataBoard, Grid, Link, Lock, MagicStick, Monitor,
+  Box, Compass, Connection, Cpu, DataBoard, Folder, Grid, Link, Lock, MagicStick, Monitor,
   Odometer, Platform, Setting, Trophy, UserFilled
 } from '@element-plus/icons-vue'
 import { api } from '@/api'
@@ -58,7 +61,15 @@ defineEmits<{ (e: 'navigate'): void }>()
 
 const app = useAppStore()
 const auth = useAuthStore()
-const role = computed(() => auth.user?.role || 'admin')
+const role = computed(() => {
+  if ((window as any).__QD_USER_PANEL__) return 'user'
+  return auth.user?.role === 'admin' ? 'admin' : 'user'
+})
+const isUserPanel = !!(window as any).__QD_USER_PANEL__
+// 主面板：检测到虚拟化环境或嵌套虚拟化时显示虚拟机 / LXC，否则隐藏
+const vmMenuVisible = computed(
+  () => app.compatible('kvm') || app.virtualized || app.nested.supported || app.compatible('nested')
+)
 const version = ref('1.0.0')
 const hostname = ref('')
 
@@ -77,6 +88,7 @@ const menu = computed(() => {
       label: '资源',
       items: [
         { path: '/apps', label: '应用', icon: Grid },
+        { path: '/files', label: '文件', icon: Folder },
         { path: '/websites', label: 'Web 服务', icon: Monitor },
         { path: '/containers', label: '容器', icon: Box },
         { path: '/vms', label: '虚拟机', icon: Cpu },
@@ -88,7 +100,8 @@ const menu = computed(() => {
       items: [
         { path: '/network', label: '网络', icon: Connection },
         { path: '/domains', label: '域名', icon: Link },
-        { path: '/nodes', label: '数据中心', icon: Compass }
+        { path: '/nodes', label: '集群管理', icon: Compass },
+        { path: '/cluster-monitor', label: '集群监控', icon: Odometer }
       ]
     },
     {
@@ -96,13 +109,14 @@ const menu = computed(() => {
       items: [
         { path: '/terminal', label: '终端', icon: Platform },
         { path: '/security', label: '安全', icon: Lock },
-        { path: '/accounts', label: '子账户', icon: UserFilled }
+        { path: '/accounts', label: '云服务管理', icon: UserFilled }
       ]
     },
     {
       label: '系统',
       items: [
         { path: '/settings', label: '设置', icon: Setting },
+        { path: '/user-settings', label: '设置', icon: Setting },
         { path: '/guide', label: '新手引导', icon: MagicStick },
         { path: '/gaming', label: '游戏服面板', icon: Trophy },
         { path: '/ai', label: 'AI Agent', icon: MagicStick }
@@ -113,14 +127,14 @@ const menu = computed(() => {
     .map((g) => ({
       ...g,
       items: g.items.filter((item) => {
-        if (item.path === '/vms') return app.compatible('kvm')
-        if (item.path === '/lxc') return app.compatible('lxc')
-        if (item.path === '/nodes') return app.proMode && role.value !== 'viewer'
-        if (item.path === '/accounts') return app.proMode && role.value === 'admin'
-        if (role.value === 'viewer') {
-          return ['/overview', '/apps', '/websites', '/containers', '/vms', '/lxc', '/network', '/ai'].includes(item.path)
-        }
-        if (role.value === 'operator') {
+        if (item.path === '/vms') return isUserPanel ? app.nested.supported && app.nested.enabled : vmMenuVisible.value
+        if (item.path === '/lxc') return isUserPanel ? app.nested.supported && app.nested.enabled : vmMenuVisible.value
+        if (item.path === '/user-settings') return isUserPanel && app.nested.supported
+        if (item.path === '/settings') return !isUserPanel
+        if (item.path === '/nodes') return !isUserPanel && role.value === 'admin' && app.proMode
+        if (item.path === '/cluster-monitor') return !isUserPanel && role.value === 'admin' && app.proMode
+        if (item.path === '/accounts') return !isUserPanel && role.value === 'admin' && !!(app.settings && app.settings.portal_enabled)
+        if (role.value === 'user') {
           return ['/settings', '/security', '/guide', '/accounts'].indexOf(item.path) === -1
         }
         return true
@@ -238,6 +252,24 @@ const menu = computed(() => {
     text-overflow: ellipsis;
     white-space: nowrap;
     max-width: 110px;
+  }
+
+  .desktop-btn {
+    margin-left: 6px;
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    border: 1px solid var(--qd-border);
+    background: transparent;
+    color: var(--qd-text-dim);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--qd-text);
+      border-color: var(--qd-border-strong);
+    }
   }
 }
 </style>

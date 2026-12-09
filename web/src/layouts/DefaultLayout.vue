@@ -50,7 +50,6 @@
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item command="profile">个人中心</el-dropdown-item>
-                <el-dropdown-item command="settings">面板设置</el-dropdown-item>
                 <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
               </el-dropdown-menu>
             </template>
@@ -68,7 +67,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowDown, Expand, Moon, Sunny } from '@element-plus/icons-vue'
 import { api } from '@/api'
@@ -112,7 +111,25 @@ onMounted(async () => {
   if (!app.loaded) app.load().catch(() => {})
   refreshStats()
   timer = window.setInterval(refreshStats, 5000)
+  rememberVisit()
 })
+
+// 记录访问过的页面，供桌面模式的「最近打开」使用
+function rememberVisit() {
+  watch(
+    () => route.path,
+    (path) => {
+      if (!path || path.startsWith('/login') || path.startsWith('/portal') || path.startsWith('/userhome')) return
+      try {
+        const raw = localStorage.getItem('qd_recent_apps')
+        const paths: string[] = raw ? JSON.parse(raw) : []
+        const next = [path, ...paths.filter((p) => p !== path)].slice(0, 6)
+        localStorage.setItem('qd_recent_apps', JSON.stringify(next))
+      } catch {}
+    },
+    { immediate: true }
+  )
+}
 
 onBeforeUnmount(() => {
   if (timer) window.clearInterval(timer)

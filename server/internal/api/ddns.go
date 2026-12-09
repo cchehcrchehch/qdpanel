@@ -62,10 +62,10 @@ func (req ddnsRequest) validate() error {
 	if strings.TrimSpace(req.Name) == "" {
 		return errors.New("请填写记录名称")
 	}
-	if req.Provider != "cloudflare" && req.Provider != "dnspod" && req.Provider != "namesilo" && req.Provider != "webhook" {
-		return errors.New("服务商仅支持 cloudflare / dnspod / namesilo / webhook")
+	if req.Provider != "cloudflare" && req.Provider != "dnspod" && req.Provider != "namesilo" && req.Provider != "aliyun" && req.Provider != "huaweicloud" && req.Provider != "webhook" {
+		return errors.New("服务商仅支持 cloudflare / dnspod / namesilo / aliyun / huaweicloud / webhook")
 	}
-	if req.Provider == "cloudflare" || req.Provider == "dnspod" || req.Provider == "namesilo" {
+	if req.Provider != "webhook" {
 		if strings.TrimSpace(req.Domain) == "" {
 			return errors.New("请填写域名")
 		}

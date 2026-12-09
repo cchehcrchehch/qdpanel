@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -164,6 +165,22 @@ func (a *App) handleFRP(w http.ResponseWriter, r *http.Request) {
 	ok(w, netx.FRP())
 }
 
+func (a *App) handleNodeJoinKey(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		name = "节点接入"
+	}
+	item := a.createNodeKey(name)
+	ok(w, map[string]any{"key": item.Key, "id": item.ID, "created_at": item.CreatedAt})
+}
+
 func (a *App) handleCreateNode(w http.ResponseWriter, r *http.Request) {
 	var req kvstore.Node
 	if err := decode(r, &req); err != nil {
@@ -172,6 +189,23 @@ func (a *App) handleCreateNode(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.Addr) == "" {
 		fail(w, http.StatusBadRequest, "名称与地址不能为空")
+		return
+	}
+	if strings.TrimSpace(req.JoinKey) == "" {
+		fail(w, http.StatusBadRequest, "请先生成动态密钥")
+		return
+	}
+	valid := false
+	a.store.View(func(s *kvstore.State) {
+		for _, k := range s.PairKeys {
+			if k.Key == req.JoinKey && k.Type == "node" {
+				valid = true
+				return
+			}
+		}
+	})
+	if !valid {
+		fail(w, http.StatusBadRequest, "动态密钥无效或已使用")
 		return
 	}
 	req.ID = "node-" + shortID()
@@ -189,6 +223,18 @@ func (a *App) handleCreateNode(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleNodes(w http.ResponseWriter, r *http.Request) {
 	var nodes []kvstore.Node
 	a.store.View(func(s *kvstore.State) { nodes = append(nodes, s.Nodes...) })
+
+	// 按子账户的资源池过滤：pools 为空表示不限制
+	username := r.Header.Get("X-Qd-User")
+	var allowed map[string]bool
+	a.store.View(func(s *kvstore.State) {
+		if u, ok := s.Users[username]; ok && len(u.Pools) > 0 {
+			allowed = make(map[string]bool, len(u.Pools))
+			for _, p := range u.Pools {
+				allowed[p] = true
+			}
+		}
+	})
 	type view struct {
 		kvstore.Node
 		Online bool  `json:"online"`
@@ -196,10 +242,31 @@ func (a *App) handleNodes(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]view, 0, len(nodes))
 	for _, n := range nodes {
+		if allowed != nil && !allowed[n.Group] {
+			continue
+		}
 		st := netx.ProbeNode(n.Addr)
 		items = append(items, view{Node: n, Online: st.Online, RTT: st.RTT})
 	}
 	ok(w, map[string]any{"items": items})
+}
+
+// handleResourcePools 返回可分配的资源池（数据中心分组）
+func (a *App) handleResourcePools(w http.ResponseWriter, r *http.Request) {
+	set := map[string]bool{}
+	a.store.View(func(s *kvstore.State) {
+		for _, n := range s.Nodes {
+			if strings.TrimSpace(n.Group) != "" {
+				set[n.Group] = true
+			}
+		}
+	})
+	list := make([]string, 0, len(set))
+	for k := range set {
+		list = append(list, k)
+	}
+	sort.Strings(list)
+	ok(w, map[string]any{"items": list})
 }
 
 func (a *App) handleDeleteNode(w http.ResponseWriter, r *http.Request) {

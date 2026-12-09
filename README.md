@@ -5,7 +5,7 @@
 后端为 Go 标准库实现（无任何第三方依赖），前端为 Vue 3 + Vite + TypeScript + Element Plus + ECharts，容器、虚拟机、组网等能力全部按需选装，不预装也不强依赖。
 
 - 发布包体积约 3.2 MB，后端二进制 5.8 MB，常驻内存约 30–50 MB
-- 一条命令打开管理菜单（选择型安装，不会静默全装）：`curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.2.0/scripts/qdcop.sh | sh`
+- 一条命令打开管理菜单（选择型安装，不会静默全装）：`curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.3.0/scripts/qdcop.sh | sh`
 
 ## 仓库与下载源
 
@@ -13,9 +13,9 @@
 | --- | --- |
 | GitHub 源码 | https://github.com/cchehcrchehch/qdpanel |
 | Gitee 源码 | https://gitee.com/Sddccce/qdpanel |
-| CDN 脚本（备用） | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.2.0/scripts/qdcop.sh |
-| CDN 备二 | https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.2.0/scripts/qdcop.sh |
-| CDN 安装包 | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.2.0/dist/qdpanel-full.tar.gz |
+| CDN 脚本（备用） | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.3.0/scripts/qdcop.sh |
+| CDN 备二 | https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.3.0/scripts/qdcop.sh |
+| CDN 安装包 | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.3.0/dist/qdpanel-full.tar.gz |
 
 安装脚本会按「Gitee → jsDelivr → gcore → GitHub」依次尝试下载安装包，每个源下载后都校验文件完整性，不可用则自动切换；也可用 `QDP_MIRROR` 指定自定义镜像。
 
@@ -23,18 +23,22 @@
 
 | 模块 | 能力 |
 | --- | --- |
-| 首页 | CPU / 内存 / 磁盘 / 网络 / GPU 实时监控，SSE 推送曲线，系统信息与能力状态 |
+| 首页 | CPU / 内存 / 磁盘 / 网络 / GPU 实时监控，SSE 推送曲线，历史监控（1 小时 / 6 小时 / 24 小时 / 7 天） |
+| 文件管理 | 目录浏览与快捷路径、上传下载、新建目录与文本文件、重命名、删除、权限与所有者显示、列表/网格视图 |
 | 应用市场 | 组件目录与在线安装，安装日志实时回显，完成后自动刷新能力 |
 | Web 服务 | Nginx 状态、站点与反向代理创建，配置写入 `conf.d` 并通过 `nginx -t` 校验 |
 | 容器 | Docker 容器列表、启停、重启、删除、日志、镜像列表与拉取 |
 | 虚拟机 | KVM / libvirt：新建向导、启停、克隆、快照回滚/删除、磁盘扩容、存储池与镜像管理（界面参照 PVE） |
 | LXC | 系统级容器列表与状态 |
 | 网络 | 网卡、防火墙规则增删、端口转发、异地组网方案切换、FRP 状态 |
-| 数据中心 | 多节点纳管、分组、在线探测与延迟 |
-| 终端 | WebSocket + PTY 的真实 Shell，支持尺寸自适应与 shell 回退 |
+| 集群管理 | 接入凭据（一次性、5 分钟）与动态密钥两种接入方式，分组、在线探测、延迟与授权管理 |
+| 集群监控 | 本机资源与节点在线率、平均延迟汇总，节点状态表与趋势图 |
+| 桌面模式 | 第二套界面：浅色桌面图标、Windows 风格窗口（拖动/缩放/最小化/最大化）、右键菜单与新建文件、开始菜单与任务栏 |
+| 云服务管理 | 子账户资源池与配额（vCPU / 内存 / 磁盘 / 实例数），按配额分配虚拟机，账户自助启停 |
+| 终端 | 多标签 WebSocket + PTY 终端，左侧连接列表、命令发送栏、尺寸自适应与 shell 回退 |
 | 安全 | 安全入口、登录失败锁定、账户管理 |
 | 设置 | 面板标题、安全入口、密码、浅色/深色主题、专业模式、Docker 镜像源、SSH 端口、时区 |
-| 专业模式 | 开关在「设置 → 专业设置」，开启后才显示数据中心与面板子账户管理 |
+| 专业模式 | 开关常驻「设置 → 专业设置」，开启后显示集群管理与集群监控菜单 |
 | AI Agent | 接入 OpenAI 兼容接口（DeepSeek / 通义 / Kimi / OpenAI），工具调用只做只读诊断，多会话与流式回答 |
 | 新手引导 | 初始化步骤进度，未完成项按需引导到对应模块 |
 
@@ -92,7 +96,7 @@ qdpanel/
 
 ```sh
 # CDN（推荐，国内外均可访问）
-curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.2.0/scripts/qdcop.sh | sh
+curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.3.0/scripts/qdcop.sh | sh
 
 # GitHub
 curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/qdcop.sh | sh
@@ -119,7 +123,7 @@ qd reset-password <新密码>   # 忘记密码时可在服务器上重置
 
 1. 下载安装包并上传到服务器
 
-   - CDN：https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.2.0/dist/qdpanel-full.tar.gz
+   - CDN：https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.3.0/dist/qdpanel-full.tar.gz
    - GitHub：https://github.com/cchehcrchehch/qdpanel/releases/download/v1.2.0/qdpanel-full.tar.gz
    - Gitee（公开后）：https://gitee.com/Sddccce/qdpanel/releases/download/v1.2.0/qdpanel-full.tar.gz
 
@@ -167,7 +171,25 @@ go run . -addr 127.0.0.1:8090 -data /tmp/qdpanel-data
 
 ## 管理脚本
 
-脚本安装到 `/opt/qdpanel/qdcop.sh`，并软链为 `qd`。直接输入 `qd` 会打开管理菜单；`curl | sh` 方式默认直接进入安装向导。
+脚本安装到 `/opt/qdpanel/qdcop.sh`，并软链为 `qd`。直接输入 `qd` 打开菜单（风格对齐常见服务器工具箱）：
+
+```
+1.    系统信息查询
+2.    更新软件包
+3.    安装 QdPanel 管理面板
+        1) 安装完整的管理面板（前端 + 后端）
+        2) 仅安装前端（webdist）
+        3) 仅安装后端（可执行文件 + 服务）
+        4) 安装用户子面板（独立服务器，需主面板才能运行，不可同机）
+4.    用脚本管理服务器
+        1) Docker 管理 → 1 查看所有容器 / 2 容器应用市场 / 3 卸载容器 / 4 检查容器更新
+        2) 应用市场（htop / vim / git / jq / tmux / socat / lsof / unzip / nftables / btop 等）
+        3) 虚拟化管理（KVM 列表、启停、快照）
+0.0   更新脚本
+0.    退出脚本
+```
+
+子命令仍可直接调用：
 
 | 命令 | 说明 |
 | --- | --- |
@@ -259,21 +281,50 @@ go run . -addr 127.0.0.1:8090 -data /tmp/qdpanel-data
 
 视觉上参照 1Panel / kpanel / jzpanel 的卡片化布局：侧栏分组菜单、统计卡、紧凑表格、状态徽标，颜色均由 CSS 变量驱动，两套主题共用同一组件结构。
 
-## 子账户与门户
+## 云服务管理与公有云模式
 
-「子账户」是独立菜单页（需专业模式 + 管理员）：
+「云服务管理」是独立菜单页（需专业模式 + 管理员），参照 QVMConsole 的多租户与配额思路：
 
-- 角色：`admin`（全部权限）、`operator`（运维操作，无账户与设置权限）、`viewer`（只读）
-- 支持创建、编辑角色与备注、重置密码、禁用/启用、删除
-- 服务端按角色拦截写接口：只读账户写操作返回 403，禁用账户登录直接被拒
+- 顶部四个统计卡（账户总数 / 启用中 / 已禁用 / 已分配 vCPU）
+- 筛选条：关键字、角色、状态；支持多选后批量启用/禁用，表格分页
+- 角色：`user`（普通用户，可执行容器、虚拟机、站点与网络操作）、`admin`（管理员，仅在设置页维护）
+- 资源池：按数据中心分组限制子账户可见节点，留空表示不限制
+- 配额：vCPU / 内存(GB) / 磁盘(GB) / 实例数，`0` 表示不限制；新建、编辑子账户或行内「配额调整」均可设置
+- 支持编辑角色与备注、重置密码、禁用/启用、删除；服务端按角色拦截写接口（普通用户不能修改设置与账户，禁用账户登录直接拒绝）
 
-**子账户门户**开关在「设置 → 专业设置」，仅当平台兼容虚拟化（KVM）时显示，且必须先设置安全入口：
+**管理员账户不在该页面展示**，统一在「设置 → 账户」中维护：管理员列表、重置密码、编辑备注。
 
-- 开启后，`http://IP:端口/` 返回子账户门户（登录 / 注册）；管理面板只能通过 `http://IP:端口/<安全入口>/` 访问
-- 注册的账户默认为只读角色，可在「子账户」页调整
+**公有云模式**开关在「设置 → 专业设置」，仅当满足以下条件时显示，且必须先设置安全入口：
+
+- 物理机：`/dev/kvm` 可用且 CPU 支持虚拟化
+- 虚拟化环境：宿主机已开启嵌套虚拟化
+
+开启后，`http://IP:端口/` 返回用户登录 / 注册入口；管理面板只能通过 `http://IP:端口/<安全入口>/` 访问。登录后只显示三块功能：修改用户名与密码、设置虚拟机操作系统与规格、管理端口转发。
+
+### 主面板与用户面板
+
+用户面板可以独立部署（`-mode user`），开放运维接口但隐藏账号管理、面板设置、组件安装等管理接口：
+
+```sh
+# 主面板
+qdpanel-server -mode admin -addr 0.0.0.0:8090 -data /opt/qdpanel/data
+# 用户面板（另一台服务器，-master 指向主面板）
+qdpanel-server -mode user -master http://主面板IP:8090 \
+  -addr 0.0.0.0:8091 -data /opt/qdpanel-user/data
+```
+
+**认证密钥与关联模式**：
+
+- 主面板「云服务管理 → 认证密钥」可生成密钥（永久有效，列表只显示前缀，可删除）
+- 子面板注册账户时必须填写认证密钥，服务端会调用主面板 `/api/pair/verify` 校验；登录本身不再需要密钥
+- 子面板未配置 `-master` 时无法注册，会提示未关联主面板
+- 安装脚本的「安装管理面板 → 4) 安装用户子面板」会要求填写主面板地址，并检查本机未安装主面板（保证不同机）
+
+- 开启后，`http://IP:端口/` 返回子账户登录 / 注册入口；管理面板只能通过 `http://IP:端口/<安全入口>/` 访问
+- 注册的账户默认为普通用户，可在「云服务管理」页调整角色、资源池与配额
 - 门户提供资源概览、个人中心与角色说明，管理员可一键跳转管理面板
 
-每个账户都有「个人中心」（顶栏用户菜单进入）：查看账户信息与角色说明、修改密码、退出。
+每个账户都有「个人中心」（顶栏用户菜单进入）：查看账户信息、角色、资源池与配额、修改密码、退出。
 
 ## 域名与 DDNS
 
@@ -283,6 +334,8 @@ go run . -addr 127.0.0.1:8090 -data /tmp/qdpanel-data
 | --- | --- |
 | Cloudflare | 完整域名 + API Token（Zone.DNS 编辑）；Zone ID / Record ID 可留空自动查询 |
 | DNSPod / 腾讯云 | 完整域名 + 登录令牌（`ID,Token` 格式） |
+| 阿里云 DNS | 完整域名 + `AccessKeyId,AccessKeySecret`（建议仅授权 AliyunDNSFullAccess 的 RAM 子账号） |
+| 华为云 DNS | 完整域名 + `AccessKey,SecretKey`（Zone ID 可留空自动查询） |
 | NameSilo | 完整域名 + 账号 API Key |
 | 通用 Webhook | 地址支持 `{ip}` / `{domain}` 占位符，可直接对接 Lucky 等工具 |
 
@@ -332,7 +385,7 @@ TLS 握手阶段就连接失败，与文件内容无关，通常是服务器访�
 # 国内 Gitee
 curl -fsSL https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
 # jsDelivr 备用节点
-curl -fsSL https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.2.0/scripts/qdcop.sh | sh
+curl -fsSL https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.3.0/scripts/qdcop.sh | sh
 # 用 wget（TLS 栈不同，部分环境能过）
 wget -O - https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
 ```

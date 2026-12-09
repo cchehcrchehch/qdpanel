@@ -204,18 +204,30 @@ export interface AIChatMessage {
 }
 
 export const api = {
-  login: (username: string, password: string) =>
-    http.post<any, { token: string; user: { username: string; role: string } }>('/auth/login', { username, password }),
+  login: (username: string, password: string, pairKey = '') =>
+    http.post<any, { token: string; user: { username: string; role: string } }>('/auth/login', { username, password, pair_key: pairKey }),
+  register: (payload: { username: string; password: string; pair_key: string }) =>
+    http.post<any, any>('/auth/register', payload),
   me: () => http.get<any, any>('/auth/me'),
   logout: () => http.post('/auth/logout'),
   changePassword: (old_password: string, new_password: string) =>
     http.post<any, any>('/auth/password', { old_password, new_password }),
 
   overview: () => http.get<any, Overview>('/system/overview'),
+  history: (range: string) => http.get<any, { range: string; points: any[] }>('/system/history', { params: { range } }),
   capabilities: () => http.get<any, { features: Feature[]; virtualized: boolean }>('/system/capabilities'),
   systemInfo: () => http.get<any, any>('/system/info'),
   checkUpdate: () => http.get<any, { current: string; latest: string; has_update: boolean; notes: string; url: string; source: string; published_at: string }>('/system/update'),
   portalConfig: () => http.get<any, { enabled: boolean; has_entry: boolean }>('/portal/config'),
+  pairKeys: () => http.get<any, { items: any[] }>('/pair/keys'),
+  pairKeyCreate: (payload: { name: string; expire_hours: number }) => http.post<any, any>('/pair/keys', payload),
+  pairKeyDelete: (id: string) => http.delete(`/pair/keys/${id}`),
+  userConfig: () => http.get<any, any>('/user/config'),
+  myPairKeys: () => http.get<any, { items: any[] }>('/user/pair-keys'),
+  userUpdateConfig: (payload: any) => http.put<any, any>('/user/config', payload),
+  userAddForward: (payload: any) => http.post<any, any>('/user/forwards', payload),
+  userDeleteForward: (id: string) => http.delete<any, any>(`/user/forwards/${id}`),
+  userRename: (username: string, password: string) => http.put<any, any>('/user/username', { username, password }),
   portalRegister: (payload: { username: string; password: string; note?: string }) =>
     http.post<any, any>('/portal/register', payload),
 
@@ -279,12 +291,38 @@ export const api = {
 
   nodes: () => http.get<any, { items: NodeItem[] }>('/nodes'),
   createNode: (payload: any) => http.post<any, any>('/nodes', payload),
+  nodeJoinKey: (name: string) => http.post<any, { key: string; id: string; created_at: number }>('/nodes/join-key', { name }),
+  joinNode: (payload: { name: string; credential: string }) => http.post<any, any>('/nodes/join', payload),
+  clusterAccessToken: () => http.post<any, { credential: string; expires_at: number; url: string }>('/cluster/access-token'),
+  clusterGrants: () => http.get<any, { items: any[] }>('/cluster/grants'),
+  clusterRevokeGrant: (id: string) => http.delete(`/cluster/grants/${id}`),
   deleteNode: (id: string) => http.delete(`/nodes/${id}`),
   probeNode: (id: string) => http.post<any, any>(`/nodes/${id}/probe`),
 
   settings: () => http.get<any, Setting>('/settings'),
   updateSettings: (payload: any) => http.put<any, Setting>('/settings', payload),
   users: () => http.get<any, any[]>('/users'),
+  resourcePools: () => http.get<any, { items: string[] }>('/resource-pools'),
+  adminUserVMs: (name: string) => http.get<any, any>(`/users/${encodeURIComponent(name)}/vms`),
+  adminUserVMCreate: (name: string, payload: any) => http.post<any, any>(`/users/${encodeURIComponent(name)}/vms`, payload),
+  adminUserVMDelete: (name: string, id: string) => http.delete(`/users/${encodeURIComponent(name)}/vms/${id}`),
+  adminUserVMAction: (name: string, id: string, action: 'start' | 'stop') =>
+    http.post(`/users/${encodeURIComponent(name)}/vms/${id}/${action}`),
+  myVMs: () => http.get<any, any>('/user/vms'),
+  filesList: (path: string) => http.get<any, any>('/files/list', { params: { path } }),
+  filesMkdir: (path: string) => http.post<any, any>('/files/mkdir', { path }),
+  filesTouch: (path: string) => http.post<any, any>('/files/touch', { path }),
+  filesRename: (path: string, newName: string) => http.post<any, any>('/files/rename', { path, new_name: newName }),
+  filesDelete: (path: string) => http.delete<any, any>('/files', { params: { path } }),
+  filesUpload: (dir: string, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return http.post<any, any>(`/files/upload?path=${encodeURIComponent(dir)}`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120000
+    })
+  },
+  myVMAction: (id: string, action: 'start' | 'stop') => http.post(`/user/vms/${id}/${action}`),
   createUser: (payload: any) => http.post('/users', payload),
   updateUser: (name: string, payload: any) => http.put(`/users/${encodeURIComponent(name)}`, payload),
   deleteUser: (name: string) => http.delete(`/users/${encodeURIComponent(name)}`),

@@ -48,6 +48,8 @@
           <div class="row"><span>用户名</span><b>{{ user?.username }}</b></div>
           <div class="row"><span>角色</span><b>{{ roleLabel }}</b></div>
           <div class="row"><span>备注</span><b>{{ user?.note || '未填写' }}</b></div>
+          <div class="row"><span>资源池</span><b>{{ (user?.pools || []).join('、') || '不限制' }}</b></div>
+          <div class="row"><span>配额</span><b>{{ quotaText }}</b></div>
           <div class="row"><span>最后登录</span><b>{{ fmtTime(user?.last_login) }}</b></div>
         </div>
         <p class="tip">{{ roleDesc }}</p>
@@ -80,18 +82,20 @@ const ov = reactive<any>({ cpu: { usage: 0, available: true }, mem: { usage: 0 }
 
 let timer: number | undefined
 
-const roleLabel = computed(() => {
-  const r = user.value?.role
-  return r === 'admin' ? '管理员' : r === 'operator' ? '运维' : '只读'
-})
+const roleLabel = computed(() => (user.value?.role === 'admin' ? '管理员' : '普通用户'))
 
 const isAdmin = computed(() => user.value?.role === 'admin')
+
+const quotaText = computed(() => {
+  const q = user.value?.quota
+  if (!q || (!q.vcpu && !q.mem_gb && !q.disk_gb && !q.vm_count)) return '不限制'
+  return `${q.vcpu || 0} vCPU / ${q.mem_gb || 0} GB 内存 / ${q.disk_gb || 0} GB 磁盘 / ${q.vm_count || 0} 台实例`
+})
 
 const roleDesc = computed(() => {
   const r = user.value?.role
   if (r === 'admin') return '管理员账户，可通过安全入口进入完整管理面板。'
-  if (r === 'operator') return '运维账户：可执行容器、虚拟机与站点操作，账户与面板设置由管理员维护。'
-  return '只读账户：可查看资源数据，写操作会被服务端拒绝。'
+  return '普通用户：可执行容器、虚拟机与站点操作，账户与面板设置由管理员维护。'
 })
 
 const cpuText = computed(() => (ov.cpu?.available === false ? '不可用' : `${(ov.cpu?.usage || 0).toFixed(0)}%`))
@@ -107,7 +111,7 @@ const capabilities = computed(() => {
     { title: '资源状态', desc: '查看主机资源与运行状态', path: '/portal' },
     { title: '个人中心', desc: '修改密码与查看账户信息', path: '/profile' }
   ]
-  if (user.value?.role !== 'viewer') {
+  if (user.value?.role !== 'user') {
     base.push(
       { title: '容器', desc: '查看与管理容器', path: '/containers' },
       { title: '虚拟机', desc: '查看与管理虚拟机', path: '/vms' }

@@ -26,7 +26,7 @@
           <div class="row"><span>失败锁定</span><b>连续 5 次失败后锁定 5 分钟</b></div>
           <div class="row"><span>令牌有效期</span><b>7 天</b></div>
           <div class="row"><span>子账户禁用</span><b>登录直接拒绝并提示联系管理员</b></div>
-          <div class="row"><span>角色</span><b>管理员 / 运维 / 只读</b></div>
+          <div class="row"><span>角色</span><b>管理员 / 普通用户</b></div>
         </div>
       </div>
     </div>
