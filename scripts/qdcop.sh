@@ -30,7 +30,7 @@
 
 set -eu
 
-QDP_VERSION="1.3.1"
+QDP_VERSION="1.3.2"
 REPO_SLUG="cchehcrchehch/qdpanel"
 GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
@@ -248,6 +248,11 @@ install_panel() {
 
     payload=""
     payload=$(find_payload 2>/dev/null) || payload=""
+    if [ -n "$payload" ] && ! verify_payload "$payload"; then
+        warn "本地安装包不完整（$(du -h "$payload" 2>/dev/null | awk '{print $1}')），已删除并重新下载"
+        rm -f "$payload"
+        payload=""
+    fi
     if [ -z "$payload" ]; then
         payload=$(download_payload 2>/dev/null) || payload=""
     fi
