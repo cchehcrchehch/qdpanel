@@ -5,7 +5,7 @@
 后端为 Go 标准库实现（无任何第三方依赖），前端为 Vue 3 + Vite + TypeScript + Element Plus + ECharts，容器、虚拟机、组网等能力全部按需选装，不预装也不强依赖。
 
 - 发布包体积约 3.2 MB，后端二进制 5.8 MB，常驻内存约 30–50 MB
-- 一条命令打开管理菜单（选择型安装，不会静默全装）：`curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.6/scripts/qdcop.sh | sh`
+- 一条命令打开管理菜单（选择型安装，不会静默全装）：`curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.7/scripts/qdcop.sh | sh`
 
 ## 仓库与下载源
 
@@ -13,9 +13,9 @@
 | --- | --- |
 | GitHub 源码 | https://github.com/cchehcrchehch/qdpanel |
 | Gitee 源码 | https://gitee.com/Sddccce/qdpanel |
-| CDN 脚本（备用） | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.6/scripts/qdcop.sh |
-| CDN 备二 | https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.6/scripts/qdcop.sh |
-| CDN 安装包 | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.6/dist/qdpanel-full.tar.gz |
+| CDN 脚本（备用） | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.7/scripts/qdcop.sh |
+| CDN 备二 | https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.7/scripts/qdcop.sh |
+| CDN 安装包 | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.7/dist/qdpanel-full.tar.gz |
 
 安装脚本会按「Gitee → jsDelivr → gcore → GitHub」依次尝试下载安装包，每个源下载后都校验文件完整性，不可用则自动切换；也可用 `QDP_MIRROR` 指定自定义镜像。
 
@@ -92,7 +92,7 @@ qdpanel/
 
 ```sh
 # CDN（推荐，国内外均可访问）
-curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.6/scripts/qdcop.sh | sh
+curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.7/scripts/qdcop.sh | sh
 
 # GitHub
 curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/qdcop.sh | sh
@@ -119,9 +119,9 @@ qd reset-password <新密码>   # 忘记密码时可在服务器上重置
 
 1. 下载安装包并上传到服务器
 
-   - CDN：https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.6/dist/qdpanel-full.tar.gz
-   - GitHub：https://github.com/cchehcrchehch/qdpanel/releases/download/v1.0.6/qdpanel-full.tar.gz
-   - Gitee（公开后）：https://gitee.com/Sddccce/qdpanel/releases/download/v1.0.6/qdpanel-full.tar.gz
+   - CDN：https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.7/dist/qdpanel-full.tar.gz
+   - GitHub：https://github.com/cchehcrchehch/qdpanel/releases/download/v1.0.7/qdpanel-full.tar.gz
+   - Gitee（公开后）：https://gitee.com/Sddccce/qdpanel/releases/download/v1.0.7/qdpanel-full.tar.gz
 
 2. 解压后执行安装
 
@@ -267,7 +267,7 @@ TLS 握手阶段就连接失败，与文件内容无关，通常是服务器访�
 # 国内 Gitee
 curl -fsSL https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
 # jsDelivr 备用节点
-curl -fsSL https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.6/scripts/qdcop.sh | sh
+curl -fsSL https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.7/scripts/qdcop.sh | sh
 # 用 wget（TLS 栈不同，部分环境能过）
 wget -O - https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
 ```
@@ -276,7 +276,7 @@ wget -O - https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
 
 ```sh
 # 本机
-curl -fLO https://gitee.com/Sddccce/qdpanel/releases/download/v1.0.6/qdpanel-full.tar.gz
+curl -fLO https://gitee.com/Sddccce/qdpanel/releases/download/v1.0.7/qdpanel-full.tar.gz
 scp qdpanel-full.tar.gz root@服务器IP:/root/
 
 # 服务器

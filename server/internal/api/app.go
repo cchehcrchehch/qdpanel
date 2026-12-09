@@ -19,7 +19,7 @@ import (
 	"qdpanel/internal/sysinfo"
 )
 
-const Version = "1.0.6"
+const Version = "1.0.7"
 
 type App struct {
 	store      *kvstore.Store
@@ -113,6 +113,7 @@ func (a *App) routes() {
 	a.mux.HandleFunc("GET /api/terminal", a.requireAuth(a.handleTerminal))
 
 	a.mux.HandleFunc("GET /api/ai/config", a.requireAuth(a.handleAIConfig))
+	a.mux.HandleFunc("GET /api/ai/providers", a.requireAuth(a.handleAIProviders))
 	a.mux.HandleFunc("PUT /api/ai/config", a.requireAuth(a.handleAIUpdateConfig))
 	a.mux.HandleFunc("GET /api/ai/sessions", a.requireAuth(a.handleAISessions))
 	a.mux.HandleFunc("GET /api/ai/sessions/{id}", a.requireAuth(a.handleAISessionDetail))

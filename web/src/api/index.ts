@@ -144,6 +144,15 @@ export interface AIConfig {
   system_prompt: string
 }
 
+export interface AIProvider {
+  key: string
+  name: string
+  base_url: string
+  model: string
+  hint: string
+  key_required: boolean
+}
+
 export interface AISession {
   id: string
   title: string
@@ -220,6 +229,7 @@ export const api = {
   completeGuide: (key: string) => http.put('/guide', { key }),
 
   aiConfig: () => http.get<any, AIConfig>('/ai/config'),
+  aiProviders: () => http.get<any, { items: AIProvider[] }>('/ai/providers'),
   aiUpdateConfig: (payload: any) => http.put<any, AIConfig>('/ai/config', payload),
   aiSessions: () => http.get<any, { items: AISession[] }>('/ai/sessions'),
   aiSession: (id: string) => http.get<any, { id: string; title: string; messages: AIChatMessage[] }>(`/ai/sessions/${id}`),

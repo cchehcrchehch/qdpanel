@@ -123,9 +123,15 @@
           <p class="tip">
             接入 OpenAI 兼容接口（DeepSeek、通义、Kimi、OpenAI 等）。密钥仅保存在本机数据目录，接口返回时不会回传明文。
           </p>
-          <el-form :model="aiForm" label-width="120px">
+                    <el-form :model="aiForm" label-width="120px">
             <el-form-item label="启用">
               <el-switch v-model="aiForm.enabled" />
+            </el-form-item>
+            <el-form-item label="服务商模板">
+              <el-select v-model="aiForm.provider" placeholder="选择后自动填充地址与模型" style="width: 100%" @change="applyProvider">
+                <el-option v-for="p in providers" :key="p.key" :label="p.name" :value="p.key" />
+              </el-select>
+              <div v-if="currentProvider && currentProvider.hint" class="hint">{{ currentProvider.hint }}</div>
             </el-form-item>
             <el-form-item label="接口地址">
               <el-input v-model="aiForm.base_url" placeholder="https://api.deepseek.com/v1" />
@@ -156,9 +162,9 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { api, type Setting } from '@/api'
+import { api, type AIProvider, type Setting } from '@/api'
 import { basePath } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
@@ -187,24 +193,37 @@ const form = reactive<Setting>({
 })
 const aiForm = reactive({
   enabled: false,
+  provider: '',
   base_url: '',
   model: '',
   api_key: '',
   system_prompt: '',
   has_key: false
 })
+const providers = ref<AIProvider[]>([])
+const currentProvider = computed(() => providers.value.find((p) => p.key === aiForm.provider))
+
+function applyProvider(key: string) {
+  const p = providers.value.find((x) => x.key === key)
+  if (!p || p.key === 'custom') return
+  aiForm.base_url = p.base_url
+  aiForm.model = p.model
+}
 const pwd = reactive({ old: '', new1: '', new2: '' })
 
 async function load() {
   const st = await api.settings()
   Object.assign(form, st)
-  const cfg = await api.aiConfig()
+  const [cfg, pv] = await Promise.all([api.aiConfig(), api.aiProviders().catch(() => ({ items: [] }))])
+  providers.value = pv.items || []
   aiForm.enabled = cfg.enabled
   aiForm.base_url = cfg.base_url
   aiForm.model = cfg.model
   aiForm.system_prompt = cfg.system_prompt
   aiForm.has_key = cfg.has_key
   aiForm.api_key = ''
+  const matched = providers.value.find((p) => p.base_url && p.base_url === cfg.base_url)
+  aiForm.provider = matched ? matched.key : cfg.base_url ? 'custom' : ''
 }
 
 async function saveAI() {

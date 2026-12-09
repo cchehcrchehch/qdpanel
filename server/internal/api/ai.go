@@ -30,6 +30,30 @@ func (a *App) aiConfigView() aiConfigView {
 	}
 }
 
+type AIProvider struct {
+	Key         string `json:"key"`
+	Name        string `json:"name"`
+	BaseURL     string `json:"base_url"`
+	Model       string `json:"model"`
+	Hint        string `json:"hint"`
+	KeyRequired bool   `json:"key_required"`
+}
+
+var aiProviders = []AIProvider{
+	{Key: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com/v1", Model: "deepseek-chat", Hint: "性价比高，支持工具调用", KeyRequired: true},
+	{Key: "openai", Name: "OpenAI", BaseURL: "https://api.openai.com/v1", Model: "gpt-4o-mini", Hint: "需要可访问的海外网络", KeyRequired: true},
+	{Key: "moonshot", Name: "Moonshot / Kimi", BaseURL: "https://api.moonshot.cn/v1", Model: "moonshot-v1-8k", Hint: "国产模型，长上下文", KeyRequired: true},
+	{Key: "dashscope", Name: "通义千问", BaseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1", Model: "qwen-plus", Hint: "阿里云百炼兼容接口", KeyRequired: true},
+	{Key: "zhipu", Name: "智谱 GLM", BaseURL: "https://open.bigmodel.cn/api/paas/v4", Model: "glm-4-flash", Hint: "免费额度大，适合轻量诊断", KeyRequired: true},
+	{Key: "siliconflow", Name: "硅基流动", BaseURL: "https://api.siliconflow.cn/v1", Model: "Qwen/Qwen2.5-7B-Instruct", Hint: "国内聚合网关，可按需换模型", KeyRequired: true},
+	{Key: "ollama", Name: "Ollama（本地）", BaseURL: "http://127.0.0.1:11434/v1", Model: "qwen2.5:7b", Hint: "本机部署，不依赖外网；密钥可随意填", KeyRequired: false},
+	{Key: "custom", Name: "自定义", BaseURL: "", Model: "", Hint: "自行填写 OpenAI 兼容地址与模型", KeyRequired: true},
+}
+
+func (a *App) handleAIProviders(w http.ResponseWriter, r *http.Request) {
+	ok(w, map[string]any{"items": aiProviders})
+}
+
 func (a *App) handleAIConfig(w http.ResponseWriter, r *http.Request) {
 	ok(w, a.aiConfigView())
 }
