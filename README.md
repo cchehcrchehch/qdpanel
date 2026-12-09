@@ -259,4 +259,4 @@ QDP_MIRROR=https://你的镜像/qdpanel-full.tar.gz sh qdcop.sh install
 
 ## 许可
 
-MIT
+本项目采用 GNU Affero General Public License v3.0（AGPL-3.0），详见 [LICENSE](LICENSE)。
