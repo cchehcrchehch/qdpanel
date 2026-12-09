@@ -1,7 +1,8 @@
 #!/bin/sh
 # QdPanel 安装与管理脚本
 #
-#   curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/qdcop.sh | sh
+#   国内（Gitee）：curl -fsSL https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
+#   GitHub：     curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/qdcop.sh | sh
 #
 # 用法：sh qdcop.sh [命令]
 #   install           交互式安装向导（默认）
@@ -24,8 +25,11 @@ set -eu
 
 QDP_VERSION="1.0.1"
 REPO_SLUG="cchehcrchehch/qdpanel"
+GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
-RELEASE_URL="https://github.com/$REPO_SLUG/releases/latest/download/qdpanel-full.tar.gz"
+GITEE_RAW_URL="https://gitee.com/$GITEE_SLUG/raw/main/scripts/qdcop.sh"
+RELEASE_URL="https://github.com/$REPO_SLUG/releases/download/v$QDP_VERSION/qdpanel-full.tar.gz"
+GITEE_RELEASE_URL="https://gitee.com/$GITEE_SLUG/releases/download/v$QDP_VERSION/qdpanel-full.tar.gz"
 
 INSTALL_DIR="${QDP_INSTALL_DIR:-/opt/qdpanel}"
 DATA_DIR="$INSTALL_DIR/data"
@@ -163,15 +167,23 @@ find_payload() {
 
 download_payload() {
     target="/tmp/qdpanel-full.tar.gz"
-    log "从 GitHub 下载安装包"
-    if need_cmd curl; then
-        curl -fL --retry 3 -o "$target" "$RELEASE_URL" || return 1
-    elif need_cmd wget; then
-        wget -O "$target" "$RELEASE_URL" || return 1
-    else
-        return 1
-    fi
-    printf '%s' "$target"
+    urls="${QDP_MIRROR:-$GITEE_RELEASE_URL $RELEASE_URL}"
+    for u in $urls; do
+        log "尝试下载：$u"
+        if need_cmd curl; then
+            curl -fL --retry 2 --max-time 300 -o "$target" "$u" >/dev/null 2>&1 && {
+                printf '%s' "$target"
+                return 0
+            }
+        elif need_cmd wget; then
+            wget -q -O "$target" "$u" >/dev/null 2>&1 && {
+                printf '%s' "$target"
+                return 0
+            }
+        fi
+        warn "下载失败，尝试下一个源"
+    done
+    return 1
 }
 
 install_panel() {
@@ -503,13 +515,18 @@ add_to_datacenter() {
 self_update() {
     step "更新脚本"
     tmp="/tmp/qdcop.sh.$$"
-    if need_cmd curl; then
-        curl -fsSL -o "$tmp" "$RAW_URL" || die "下载脚本失败"
-    elif need_cmd wget; then
-        wget -q -O "$tmp" "$RAW_URL" || die "下载脚本失败"
-    else
-        die "缺少 curl/wget"
-    fi
+    ok_dl=1
+    for u in "${QDP_SCRIPT_URL:-$GITEE_RAW_URL}" "$RAW_URL"; do
+        if need_cmd curl; then
+            curl -fsSL --max-time 60 -o "$tmp" "$u" && { ok_dl=0; break; }
+        elif need_cmd wget; then
+            wget -q -O "$tmp" "$u" && { ok_dl=0; break; }
+        else
+            die "缺少 curl/wget"
+        fi
+        warn "下载失败，尝试下一个源：$u"
+    done
+    [ "$ok_dl" = "0" ] || die "下载脚本失败"
     sh -n "$tmp" || die "下载的脚本语法校验失败，已放弃更新"
     cp "$tmp" "$INSTALL_DIR/qdcop.sh"
     chmod 755 "$INSTALL_DIR/qdcop.sh"
@@ -519,7 +536,9 @@ self_update() {
 
 copy_script() {
     step "复制脚本"
-    printf '  在其他服务器上执行：\n\n'
+    printf '  在其他服务器上执行（国内推荐 Gitee）：\n\n'
+    printf '    curl -fsSL %s | sh\n\n' "$GITEE_RAW_URL"
+    printf '  GitHub：\n\n'
     printf '    curl -fsSL %s | sh\n\n' "$RAW_URL"
     printf '  或手动复制：\n\n'
     printf '    scp %s root@目标IP:/root/qdcop.sh\n' "$INSTALL_DIR/qdcop.sh"

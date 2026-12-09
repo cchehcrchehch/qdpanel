@@ -5,7 +5,16 @@
 后端为 Go 标准库实现（无任何第三方依赖），前端为 Vue 3 + Vite + TypeScript + Element Plus + ECharts，容器、虚拟机、组网等能力全部按需选装，不预装也不强依赖。
 
 - 发布包体积约 3.2 MB，后端二进制 5.8 MB，常驻内存约 30–50 MB
-- 一条命令完成安装：`curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/qdcop.sh | sh`
+- 一条命令完成安装（国内优先 Gitee 镜像）：`curl -fsSL https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh`
+
+## 仓库镜像
+
+| 平台 | 地址 |
+| --- | --- |
+| GitHub | https://github.com/cchehcrchehch/qdpanel |
+| Gitee（国内） | https://gitee.com/Sddccce/qdpanel |
+
+两个仓库均包含完整代码、`v1.0.1` 标签与安装包附件；安装脚本默认优先从 Gitee 下载安装包，失败后自动回退到 GitHub，也可用 `QDP_MIRROR` 指定源。
 
 ## 功能
 
@@ -77,6 +86,10 @@ qdpanel/
 ### 在线安装
 
 ```sh
+# 国内（Gitee 镜像，推荐）
+curl -fsSL https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
+
+# GitHub
 curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/qdcop.sh | sh
 ```
 
@@ -91,6 +104,10 @@ qd reset-password <新密码>   # 忘记密码时可在服务器上重置
 ### 离线安装
 
 1. 下载 Release 中的 `qdpanel-full.tar.gz` 并上传到服务器
+
+   - Gitee：https://gitee.com/Sddccce/qdpanel/releases/download/v1.0.1/qdpanel-full.tar.gz
+   - GitHub：https://github.com/cchehcrchehch/qdpanel/releases/download/v1.0.1/qdpanel-full.tar.gz
+
 2. 解压后执行安装
 
 ```sh
@@ -150,7 +167,7 @@ go run . -addr 127.0.0.1:8090 -data /tmp/qdpanel-data
 | `qd reset-password <新密码>` | 重置管理员密码 |
 | `qd uninstall` | 卸载（含数据目录） |
 
-可用环境变量：`QDP_PORT`（默认 8090）、`QDP_INSTALL_DIR`（默认 `/opt/qdpanel`）、`QDP_ASSUME_YES=1`（非交互，全部取默认值）。
+可用环境变量：`QDP_PORT`（默认 8090）、`QDP_INSTALL_DIR`（默认 `/opt/qdpanel`）、`QDP_ASSUME_YES=1`（非交互，全部取默认值）、`QDP_MIRROR`（指定安装包下载地址）、`QDP_SCRIPT_URL`（指定 `self-update` 的脚本源）。
 
 ## 配置与数据
 
