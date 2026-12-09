@@ -26,6 +26,11 @@ type Setting struct {
 	MonitorDays   int    `json:"monitor_days"`
 	Developer     bool   `json:"developer_mode"`
 	ProMode       bool   `json:"pro_mode"`
+	AIEnabled     bool   `json:"ai_enabled"`
+	AIBaseURL     string `json:"ai_base_url"`
+	AIModel       string `json:"ai_model"`
+	AIAPIKey      string `json:"ai_api_key"`
+	AISystemPrompt string `json:"ai_system_prompt"`
 	SSHPort       int    `json:"ssh_port"`
 	TimeZone      string `json:"timezone"`
 }

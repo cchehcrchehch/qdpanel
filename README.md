@@ -5,7 +5,7 @@
 后端为 Go 标准库实现（无任何第三方依赖），前端为 Vue 3 + Vite + TypeScript + Element Plus + ECharts，容器、虚拟机、组网等能力全部按需选装，不预装也不强依赖。
 
 - 发布包体积约 3.2 MB，后端二进制 5.8 MB，常驻内存约 30–50 MB
-- 一条命令打开管理菜单（选择型安装，不会静默全装）：`curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.5/scripts/qdcop.sh | sh`
+- 一条命令打开管理菜单（选择型安装，不会静默全装）：`curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.6/scripts/qdcop.sh | sh`
 
 ## 仓库与下载源
 
@@ -13,9 +13,9 @@
 | --- | --- |
 | GitHub 源码 | https://github.com/cchehcrchehch/qdpanel |
 | Gitee 源码 | https://gitee.com/Sddccce/qdpanel |
-| CDN 脚本（备用） | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.5/scripts/qdcop.sh |
-| CDN 备二 | https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.5/scripts/qdcop.sh |
-| CDN 安装包 | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.5/dist/qdpanel-full.tar.gz |
+| CDN 脚本（备用） | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.6/scripts/qdcop.sh |
+| CDN 备二 | https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.6/scripts/qdcop.sh |
+| CDN 安装包 | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.6/dist/qdpanel-full.tar.gz |
 
 安装脚本会按「Gitee → jsDelivr → gcore → GitHub」依次尝试下载安装包，每个源下载后都校验文件完整性，不可用则自动切换；也可用 `QDP_MIRROR` 指定自定义镜像。
 
@@ -35,6 +35,7 @@
 | 安全 | 安全入口、登录失败锁定、账户管理 |
 | 设置 | 面板标题、安全入口、密码、主题语言、专业模式、SSH 端口、时区 |
 | 专业模式 | 开关在「设置 → 专业设置」，开启后才显示数据中心与面板子账户管理 |
+| AI Agent | 接入 OpenAI 兼容接口（DeepSeek / 通义 / Kimi / OpenAI），工具调用只做只读诊断，多会话与流式回答 |
 | 新手引导 | 初始化步骤进度，未完成项按需引导到对应模块 |
 
 ## 按需选装与能力探测
@@ -91,7 +92,7 @@ qdpanel/
 
 ```sh
 # CDN（推荐，国内外均可访问）
-curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.5/scripts/qdcop.sh | sh
+curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.6/scripts/qdcop.sh | sh
 
 # GitHub
 curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/qdcop.sh | sh
@@ -118,9 +119,9 @@ qd reset-password <新密码>   # 忘记密码时可在服务器上重置
 
 1. 下载安装包并上传到服务器
 
-   - CDN：https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.5/dist/qdpanel-full.tar.gz
-   - GitHub：https://github.com/cchehcrchehch/qdpanel/releases/download/v1.0.5/qdpanel-full.tar.gz
-   - Gitee（公开后）：https://gitee.com/Sddccce/qdpanel/releases/download/v1.0.5/qdpanel-full.tar.gz
+   - CDN：https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.6/dist/qdpanel-full.tar.gz
+   - GitHub：https://github.com/cchehcrchehch/qdpanel/releases/download/v1.0.6/qdpanel-full.tar.gz
+   - Gitee（公开后）：https://gitee.com/Sddccce/qdpanel/releases/download/v1.0.6/qdpanel-full.tar.gz
 
 2. 解压后执行安装
 
@@ -229,9 +230,28 @@ go run . -addr 127.0.0.1:8090 -data /tmp/qdpanel-data
 
 - Web 服务仅覆盖站点与反向代理，暂未实现 DNS、域名解析、证书申请
 - Docker 目前支持已有容器的管理，尚未提供容器创建向导
-- 游戏服面板与 AI Agent 为界面入口与规划说明，未接真实实现
+- 游戏服面板为界面入口与规划说明，未接真实实现
 - 端口转发依赖 `iptables`，使用纯 nftables 的系统需要兼容层
 - 在禁止访问 `/proc/stat`、`/sys/class/net` 的受限容器（如部分 PRoot 环境）中，CPU、网络与网卡信息会显示为不可用，面板其余功能不受影响
+
+## AI Agent
+
+面板内置 AI 运维助手，需在「设置 → AI Agent」配置后启用：
+
+| 配置项 | 说明 |
+| --- | --- |
+| 接口地址 | OpenAI 兼容 Base URL，如 `https://api.deepseek.com/v1`、`https://api.openai.com/v1` |
+| 模型 | 如 `deepseek-chat`、`gpt-4o-mini` |
+| API Key | 仅保存在本机 `data/state.json`，接口返回时持续脱敏，只告知是否已配置 |
+| 系统提示 | 可选，留空使用内置提示 |
+
+可调用的只读工具：`system_overview`、`disk_usage`、`capabilities`、`list_containers`、`list_vms`、`list_sites`、`list_nodes`、`firewall_rules`。工具结果超过 4000 字符会被截断，单次对话最多 6 轮工具调用。
+
+设计上的安全边界：
+
+- 只提供读取能力，不提供重启容器、改配置、执行命令等写操作
+- 需要改变系统状态时，模型只给出建议与面板页面位置
+- 对话内容会缓存到 `data/ai-sessions.json`（最多 30 个会话），可在页面中清空或删除
 
 ## 常见问题
 
@@ -247,7 +267,7 @@ TLS 握手阶段就连接失败，与文件内容无关，通常是服务器访�
 # 国内 Gitee
 curl -fsSL https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
 # jsDelivr 备用节点
-curl -fsSL https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.5/scripts/qdcop.sh | sh
+curl -fsSL https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.6/scripts/qdcop.sh | sh
 # 用 wget（TLS 栈不同，部分环境能过）
 wget -O - https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
 ```
@@ -256,7 +276,7 @@ wget -O - https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
 
 ```sh
 # 本机
-curl -fLO https://gitee.com/Sddccce/qdpanel/releases/download/v1.0.5/qdpanel-full.tar.gz
+curl -fLO https://gitee.com/Sddccce/qdpanel/releases/download/v1.0.6/qdpanel-full.tar.gz
 scp qdpanel-full.tar.gz root@服务器IP:/root/
 
 # 服务器

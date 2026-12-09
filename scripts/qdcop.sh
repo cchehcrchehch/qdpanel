@@ -2,7 +2,7 @@
 # QdPanel 安装与管理脚本
 #
 #   Gitee（国内推荐）：curl -fsSL https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
-#   CDN 备用：       curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.5/scripts/qdcop.sh | sh
+#   CDN 备用：       curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.0.6/scripts/qdcop.sh | sh
 #   GitHub：         curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/qdcop.sh | sh
 #
 # 用法：sh qdcop.sh [命令]
@@ -30,7 +30,7 @@
 
 set -eu
 
-QDP_VERSION="1.0.5"
+QDP_VERSION="1.0.6"
 REPO_SLUG="cchehcrchehch/qdpanel"
 GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"

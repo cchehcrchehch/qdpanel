@@ -1,97 +1,390 @@
 <template>
-  <div class="qd-page">
+  <div class="qd-page ai-page">
     <div class="qd-page-head">
       <div>
         <h2>AI Agent</h2>
-        <p>用自然语言运维服务器：查看状态、排查异常、执行安全操作</p>
+        <p>用自然语言诊断服务器，工具调用只做只读查询</p>
       </div>
-      <span class="qd-pill warn">接入准备中</span>
+      <div class="head-actions">
+        <el-select v-model="sessionId" placeholder="选择会话" size="small" style="width: 160px" @change="loadSession">
+          <el-option v-for="s in sessions" :key="s.id" :label="s.title || '未命名会话'" :value="s.id" />
+        </el-select>
+        <el-button size="small" @click="newSession"><el-icon><Plus /></el-icon>新会话</el-button>
+        <el-button size="small" @click="clearCurrent" :disabled="!sessionId">清空</el-button>
+      </div>
     </div>
 
-    <div class="qd-grid two">
-      <div class="qd-card">
-        <div class="qd-card-title"><h3>可对接能力</h3></div>
-        <div class="caps">
-          <div v-for="c in caps" :key="c" class="cap">
-            <el-icon><CircleCheck /></el-icon>
-            <span>{{ c }}</span>
+    <ModuleNotice
+      v-if="!ready"
+      title="AI Agent 尚未配置"
+      :desc="noticeText"
+      type="warn"
+      action-text="前往设置"
+      @action="$router.push('/settings')"
+    />
+
+    <div v-else class="chat-card">
+      <div ref="listEl" class="messages">
+        <div v-if="messages.length === 0" class="empty">
+          <div class="empty-title">可以这样问</div>
+          <div class="examples">
+            <button v-for="e in examples" :key="e" class="example" @click="useExample(e)">{{ e }}</button>
+          </div>
+        </div>
+        <div v-for="(m, i) in messages" :key="i" class="msg" :class="m.role">
+          <div class="avatar">{{ m.role === 'user' ? '你' : 'AI' }}</div>
+          <div class="bubble">
+            <div v-if="m.tools && m.tools.length" class="tools">
+              <span v-for="(t, ti) in m.tools" :key="ti" class="tool-chip">
+                <el-icon><Tools /></el-icon>{{ toolLabel(t.name) }}
+              </span>
+            </div>
+            <div class="content" v-html="render(m.content)"></div>
+            <span v-if="sending && i === messages.length - 1 && m.role === 'assistant'" class="caret"></span>
           </div>
         </div>
       </div>
-      <div class="qd-card">
-        <div class="qd-card-title"><h3>安全约束</h3></div>
-        <ul class="rules">
-          <li>只读诊断默认放行，写操作须二次确认</li>
-          <li>模型密钥保存在本地，不随面板导出</li>
-          <li>所有工具调用记录审计日志</li>
-        </ul>
-      </div>
-    </div>
 
-    <div class="qd-card">
-      <div class="qd-card-title"><h3>示例指令</h3></div>
-      <div class="examples">
-        <div v-for="e in examples" :key="e" class="example qd-mono">{{ e }}</div>
+      <div class="composer">
+        <el-input
+          v-model="input"
+          type="textarea"
+          :autosize="{ minRows: 1, maxRows: 4 }"
+          resize="none"
+          placeholder="描述你要排查的问题，Enter 发送，Shift+Enter 换行"
+          @keydown.enter.exact.prevent="send"
+        />
+        <el-button type="primary" :loading="sending" @click="send">发送</el-button>
       </div>
+      <div v-if="errorText" class="error">{{ errorText }}</div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { CircleCheck } from '@element-plus/icons-vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { Plus, Tools } from '@element-plus/icons-vue'
+import { api, type AIChatMessage, type AIConfig, type AISession } from '@/api'
+import { apiURL, TOKEN_KEY } from '@/api/http'
+import ModuleNotice from '@/components/ModuleNotice.vue'
 
-const caps = ['读取监控指标与日志', '解释容器 / 虚拟机异常', '生成运维命令并显示风险等级', '编排多节点任务']
+const config = ref<AIConfig | null>(null)
+const sessions = ref<AISession[]>([])
+const sessionId = ref('')
+const messages = ref<AIChatMessage[]>([])
+const input = ref('')
+const sending = ref(false)
+const errorText = ref('')
+const listEl = ref<HTMLElement>()
+
 const examples = [
-  '查看最近 10 分钟的 CPU 峰值与对应进程',
-  '检查 nginx 站点配置并指出可能的语法错误',
-  '为 blog 站点创建反向代理到 127.0.0.1:8080'
+  '当前 CPU 与内存占用情况如何？',
+  '列出正在运行的容器，哪些占用偏高？',
+  '检查网站站点配置有没有明显问题',
+  'KVM 为什么不可用？'
 ]
+
+const ready = computed(() => !!config.value && config.value.enabled && config.value.has_key && config.value.base_url !== '' && config.value.model !== '')
+
+const noticeText = computed(() => {
+  const c = config.value
+  if (!c) return '正在读取配置…'
+  if (!c.enabled) return 'AI Agent 未启用。到「设置 → AI Agent」填写接口地址、模型与密钥并开启。'
+  const missing: string[] = []
+  if (!c.base_url) missing.push('接口地址')
+  if (!c.model) missing.push('模型')
+  if (!c.has_key) missing.push('API Key')
+  return `缺少 ${missing.join('、')}，请到「设置 → AI Agent」补充。`
+})
+
+const toolLabels: Record<string, string> = {
+  system_overview: '读取主机概览',
+  disk_usage: '读取磁盘',
+  capabilities: '读取组件能力',
+  list_containers: '查看容器',
+  list_vms: '查看虚拟机',
+  list_sites: '查看站点',
+  list_nodes: '查看节点',
+  firewall_rules: '读取防火墙'
+}
+
+function toolLabel(name: string) {
+  return toolLabels[name] || name
+}
+
+function render(text: string) {
+  const esc = (text || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] as string))
+  return esc.replace(/\n/g, '<br/>')
+}
+
+async function scrollBottom() {
+  await nextTick()
+  if (listEl.value) listEl.value.scrollTop = listEl.value.scrollHeight
+}
+
+function useExample(text: string) {
+  input.value = text
+}
+
+async function newSession() {
+  sessionId.value = ''
+  messages.value = []
+  errorText.value = ''
+}
+
+async function clearCurrent() {
+  if (!sessionId.value) return
+  await api.aiClearSession(sessionId.value)
+  messages.value = []
+}
+
+async function loadSession(id: string) {
+  if (!id) return
+  const detail = await api.aiSession(id)
+  messages.value = (detail.messages || []).map((m) => ({ role: m.role, content: m.content }))
+  await scrollBottom()
+}
+
+async function refreshSessions() {
+  const res = await api.aiSessions()
+  sessions.value = res.items || []
+}
+
+async function send() {
+  const text = input.value.trim()
+  if (!text || sending.value) return
+  input.value = ''
+  errorText.value = ''
+  messages.value.push({ role: 'user', content: text })
+  const assistant: AIChatMessage = { role: 'assistant', content: '', tools: [] }
+  messages.value.push(assistant)
+  sending.value = true
+  await scrollBottom()
+
+  try {
+    const token = localStorage.getItem(TOKEN_KEY) || ''
+    const resp = await fetch(apiURL('ai/chat'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ session_id: sessionId.value, message: text })
+    })
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({}))
+      throw new Error(body.msg || `请求失败（${resp.status}）`)
+    }
+    if (!resp.body) throw new Error('浏览器不支持流式响应')
+    const reader = resp.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let idx = 0
+      while ((idx = buffer.indexOf('\n\n')) >= 0) {
+        const chunk = buffer.slice(0, idx)
+        buffer = buffer.slice(idx + 2)
+        const ev = parseEvent(chunk)
+        if (!ev) continue
+        if (ev.event === 'meta' && ev.data.session_id) {
+          sessionId.value = ev.data.session_id
+        } else if (ev.event === 'tool') {
+          assistant.tools!.push({ name: ev.data.name, arguments: ev.data.arguments })
+          await scrollBottom()
+        } else if (ev.event === 'delta') {
+          assistant.content += ev.data.content || ''
+          await scrollBottom()
+        } else if (ev.event === 'error') {
+          errorText.value = ev.data.message || '模型调用失败'
+        }
+      }
+    }
+  } catch (e: any) {
+    errorText.value = e.message || '请求失败'
+  } finally {
+    sending.value = false
+    await refreshSessions()
+  }
+}
+
+function parseEvent(chunk: string): { event: string; data: any } | null {
+  let event = 'message'
+  const dataLines: string[] = []
+  for (const line of chunk.split('\n')) {
+    if (line.startsWith('event:')) event = line.slice(6).trim()
+    else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim())
+  }
+  if (!dataLines.length) return null
+  try {
+    return { event, data: JSON.parse(dataLines.join('\n')) }
+  } catch {
+    return null
+  }
+}
+
+onMounted(async () => {
+  config.value = await api.aiConfig().catch(() => null)
+  await refreshSessions()
+  if (sessions.value.length) {
+    sessionId.value = sessions.value[0].id
+    await loadSession(sessionId.value)
+  }
+})
 </script>
 
 <style scoped lang="scss">
-.two {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.head-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
-.caps {
+.chat-card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  border: 1px solid var(--qd-border);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #141b29 0%, #101724 100%);
+  height: calc(100vh - 210px);
+  min-height: 420px;
+  overflow: hidden;
 }
 
-.cap {
+.messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
   display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  color: var(--qd-text-dim);
+  flex-direction: column;
+  gap: 18px;
 }
 
-.rules {
-  margin: 0;
-  padding-left: 18px;
-  color: var(--qd-text-dim);
-  font-size: 12.5px;
-  line-height: 2;
+.empty {
+  margin: auto;
+  text-align: center;
+  max-width: 520px;
+
+  .empty-title {
+    font-size: 13px;
+    color: var(--qd-text-mute);
+    margin-bottom: 12px;
+  }
 }
 
 .examples {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .example {
-  padding: 12px 14px;
   border: 1px dashed var(--qd-border);
+  background: transparent;
+  color: var(--qd-text-dim);
+  padding: 9px 14px;
   border-radius: 10px;
   font-size: 12.5px;
-  color: var(--qd-text-dim);
+  cursor: pointer;
+  text-align: left;
+
+  &:hover {
+    border-color: var(--qd-border-strong);
+    color: var(--qd-text);
+  }
 }
 
-@media (max-width: 1000px) {
-  .two {
-    grid-template-columns: minmax(0, 1fr);
+.msg {
+  display: flex;
+  gap: 10px;
+  max-width: 100%;
+
+  &.user {
+    flex-direction: row-reverse;
+
+    .bubble {
+      background: rgba(59, 130, 246, 0.16);
+      border-color: rgba(59, 130, 246, 0.3);
+    }
   }
+}
+
+.avatar {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--qd-text-dim);
+
+  .user & {
+    background: linear-gradient(135deg, #3b82f6, #22d3ee);
+    color: #fff;
+  }
+}
+
+.bubble {
+  max-width: min(680px, 82%);
+  border: 1px solid var(--qd-border);
+  border-radius: 12px;
+  padding: 11px 14px;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 13.5px;
+  line-height: 1.7;
+  word-break: break-word;
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.tool-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(34, 211, 238, 0.1);
+  color: #7dd3fc;
+}
+
+.caret {
+  display: inline-block;
+  width: 7px;
+  height: 14px;
+  margin-left: 2px;
+  background: var(--qd-primary);
+  animation: blink 1s steps(2) infinite;
+  vertical-align: text-bottom;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.composer {
+  display: flex;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--qd-border);
+  align-items: flex-end;
+
+  :deep(.el-textarea__inner) {
+    background: rgba(0, 0, 0, 0.25);
+  }
+}
+
+.error {
+  padding: 8px 16px 14px;
+  color: var(--qd-danger);
+  font-size: 12.5px;
 }
 </style>

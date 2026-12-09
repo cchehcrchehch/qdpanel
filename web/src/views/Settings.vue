@@ -118,6 +118,39 @@
           </el-form>
         </div>
       </el-tab-pane>
+      <el-tab-pane label="AI Agent" name="ai">
+        <div class="qd-card form-card">
+          <p class="tip">
+            接入 OpenAI 兼容接口（DeepSeek、通义、Kimi、OpenAI 等）。密钥仅保存在本机数据目录，接口返回时不会回传明文。
+          </p>
+          <el-form :model="aiForm" label-width="120px">
+            <el-form-item label="启用">
+              <el-switch v-model="aiForm.enabled" />
+            </el-form-item>
+            <el-form-item label="接口地址">
+              <el-input v-model="aiForm.base_url" placeholder="https://api.deepseek.com/v1" />
+            </el-form-item>
+            <el-form-item label="模型">
+              <el-input v-model="aiForm.model" placeholder="deepseek-chat" />
+            </el-form-item>
+            <el-form-item label="API Key">
+              <el-input
+                v-model="aiForm.api_key"
+                type="password"
+                show-password
+                :placeholder="aiForm.has_key ? '已保存，留空则不修改' : 'sk-...'"
+              />
+            </el-form-item>
+            <el-form-item label="系统提示">
+              <el-input v-model="aiForm.system_prompt" type="textarea" :rows="3" placeholder="留空使用内置提示" />
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" @click="saveAI">保存 AI 配置</el-button>
+              <el-button v-if="aiForm.has_key" @click="clearAIKey">清除密钥</el-button>
+            </el-form-item>
+          </el-form>
+        </div>
+      </el-tab-pane>
     </el-tabs>
   </div>
 </template>
@@ -145,13 +178,56 @@ const form = reactive<Setting>({
   developer_mode: false,
   pro_mode: false,
   ssh_port: 22,
-  timezone: 'Asia/Shanghai'
+  timezone: 'Asia/Shanghai',
+  ai_enabled: false,
+  ai_base_url: '',
+  ai_model: '',
+  ai_system_prompt: '',
+  has_ai_key: false
+})
+const aiForm = reactive({
+  enabled: false,
+  base_url: '',
+  model: '',
+  api_key: '',
+  system_prompt: '',
+  has_key: false
 })
 const pwd = reactive({ old: '', new1: '', new2: '' })
 
 async function load() {
   const st = await api.settings()
   Object.assign(form, st)
+  const cfg = await api.aiConfig()
+  aiForm.enabled = cfg.enabled
+  aiForm.base_url = cfg.base_url
+  aiForm.model = cfg.model
+  aiForm.system_prompt = cfg.system_prompt
+  aiForm.has_key = cfg.has_key
+  aiForm.api_key = ''
+}
+
+async function saveAI() {
+  try {
+    const cfg = await api.aiUpdateConfig({
+      enabled: aiForm.enabled,
+      base_url: aiForm.base_url.trim(),
+      model: aiForm.model.trim(),
+      api_key: aiForm.api_key,
+      system_prompt: aiForm.system_prompt
+    })
+    aiForm.has_key = cfg.has_key
+    aiForm.api_key = ''
+    ElMessage.success('AI 配置已保存')
+  } catch {}
+}
+
+async function clearAIKey() {
+  try {
+    const cfg = await api.aiUpdateConfig({ enabled: aiForm.enabled, clear_key: true })
+    aiForm.has_key = cfg.has_key
+    ElMessage.info('密钥已清除')
+  } catch {}
 }
 
 async function save() {

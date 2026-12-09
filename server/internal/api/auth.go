@@ -144,10 +144,17 @@ func (a *App) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	ok(w, nil)
 }
 
+type settingsView struct {
+	kvstore.Setting
+	HasAIKey bool `json:"has_ai_key"`
+}
+
 func (a *App) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	var s kvstore.Setting
 	a.store.View(func(st *kvstore.State) { s = st.Settings })
-	ok(w, s)
+	view := settingsView{Setting: s, HasAIKey: s.AIAPIKey != ""}
+	view.Setting.AIAPIKey = ""
+	ok(w, view)
 }
 
 type settingsRequest struct {
@@ -189,6 +196,17 @@ func (a *App) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.TimeZone != "" {
 			st.Settings.TimeZone = req.TimeZone
+		}
+		st.Settings.AIEnabled = req.AIEnabled
+		if req.AIBaseURL != "" {
+			st.Settings.AIBaseURL = strings.TrimRight(req.AIBaseURL, "/")
+		}
+		if req.AIModel != "" {
+			st.Settings.AIModel = req.AIModel
+		}
+		st.Settings.AISystemPrompt = req.AISystemPrompt
+		if req.AIAPIKey != "" {
+			st.Settings.AIAPIKey = req.AIAPIKey
 		}
 		return nil
 	})

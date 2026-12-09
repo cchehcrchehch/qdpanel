@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"qdpanel/internal/ai"
 	"qdpanel/internal/appstore"
 	"qdpanel/internal/capability"
 	"qdpanel/internal/config"
@@ -18,28 +19,32 @@ import (
 	"qdpanel/internal/sysinfo"
 )
 
-const Version = "1.0.5"
+const Version = "1.0.6"
 
 type App struct {
-	store  *kvstore.Store
-	cfg    *config.Config
-	caps   *capability.Detector
-	mon    *sysinfo.Collector
-	appMgr *appstore.Manager
-	mux    *http.ServeMux
-	login  *loginLimiter
+	store      *kvstore.Store
+	cfg        *config.Config
+	caps       *capability.Detector
+	mon        *sysinfo.Collector
+	appMgr     *appstore.Manager
+	aiAgent    *ai.Agent
+	aiSessions *ai.SessionStore
+	mux        *http.ServeMux
+	login      *loginLimiter
 }
 
 func New(store *kvstore.Store, cfg *config.Config, caps *capability.Detector, mon *sysinfo.Collector, appMgr *appstore.Manager) *App {
 	a := &App{
-		store:  store,
-		cfg:    cfg,
-		caps:   caps,
-		mon:    mon,
-		appMgr: appMgr,
-		mux:    http.NewServeMux(),
-		login:  newLoginLimiter(),
+		store:      store,
+		cfg:        cfg,
+		caps:       caps,
+		mon:        mon,
+		appMgr:     appMgr,
+		aiSessions: ai.NewSessionStore(cfg.DataDir),
+		mux:        http.NewServeMux(),
+		login:      newLoginLimiter(),
 	}
+	a.aiAgent = ai.New(store, mon, caps)
 	a.routes()
 	return a
 }
@@ -106,6 +111,14 @@ func (a *App) routes() {
 	a.mux.HandleFunc("PUT /api/guide", a.requireAuth(a.handleUpdateGuide))
 
 	a.mux.HandleFunc("GET /api/terminal", a.requireAuth(a.handleTerminal))
+
+	a.mux.HandleFunc("GET /api/ai/config", a.requireAuth(a.handleAIConfig))
+	a.mux.HandleFunc("PUT /api/ai/config", a.requireAuth(a.handleAIUpdateConfig))
+	a.mux.HandleFunc("GET /api/ai/sessions", a.requireAuth(a.handleAISessions))
+	a.mux.HandleFunc("GET /api/ai/sessions/{id}", a.requireAuth(a.handleAISessionDetail))
+	a.mux.HandleFunc("DELETE /api/ai/sessions/{id}", a.requireAuth(a.handleAIDeleteSession))
+	a.mux.HandleFunc("POST /api/ai/sessions/{id}/clear", a.requireAuth(a.handleAIClearSession))
+	a.mux.HandleFunc("POST /api/ai/chat", a.requireAuth(a.handleAIChat))
 
 	a.mux.HandleFunc("GET /", a.serveStatic)
 }

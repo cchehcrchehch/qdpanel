@@ -129,6 +129,32 @@ export interface Setting {
   pro_mode: boolean
   ssh_port: number
   timezone: string
+  ai_enabled: boolean
+  ai_base_url: string
+  ai_model: string
+  ai_system_prompt: string
+  has_ai_key: boolean
+}
+
+export interface AIConfig {
+  enabled: boolean
+  base_url: string
+  model: string
+  has_key: boolean
+  system_prompt: string
+}
+
+export interface AISession {
+  id: string
+  title: string
+  created_at: number
+  updated_at: number
+}
+
+export interface AIChatMessage {
+  role: 'user' | 'assistant'
+  content: string
+  tools?: Array<{ name: string; arguments: string }>
 }
 
 export const api = {
@@ -191,5 +217,12 @@ export const api = {
   deleteUser: (name: string) => http.delete(`/users/${encodeURIComponent(name)}`),
 
   guide: () => http.get<any, { steps: GuideStep[]; completed: number; total: number }>('/guide'),
-  completeGuide: (key: string) => http.put('/guide', { key })
+  completeGuide: (key: string) => http.put('/guide', { key }),
+
+  aiConfig: () => http.get<any, AIConfig>('/ai/config'),
+  aiUpdateConfig: (payload: any) => http.put<any, AIConfig>('/ai/config', payload),
+  aiSessions: () => http.get<any, { items: AISession[] }>('/ai/sessions'),
+  aiSession: (id: string) => http.get<any, { id: string; title: string; messages: AIChatMessage[] }>(`/ai/sessions/${id}`),
+  aiClearSession: (id: string) => http.post(`/ai/sessions/${id}/clear`),
+  aiDeleteSession: (id: string) => http.delete(`/ai/sessions/${id}`)
 }
