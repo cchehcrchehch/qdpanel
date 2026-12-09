@@ -30,7 +30,7 @@
 
 set -eu
 
-QDP_VERSION="1.3.4"
+QDP_VERSION="1.3.5"
 REPO_SLUG="cchehcrchehch/qdpanel"
 GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
@@ -450,11 +450,14 @@ start_panel() {
 # ---------- 信息 ----------
 detect_ip() {
     ip_addr=""
-    if need_cmd hostname; then
-        ip_addr=$(hostname -I 2>/dev/null | tr ' ' '\n' | awk 'NF && $1 !~ /^127\./ { print; exit }')
+    if need_cmd ip; then
+        ip_addr=$(ip route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9][0-9.]*\).*/\1/p' | head -n1)
+    fi
+    if [ -z "$ip_addr" ] && need_cmd hostname; then
+        ip_addr=$(hostname -I 2>/dev/null | tr ' ' '\n' | awk 'NF && $1 !~ /^127\./ && $1 !~ /^172\.(1[7-9]|2[0-9]|3[01])\./ { print; exit }')
     fi
     if [ -z "$ip_addr" ] && need_cmd ip; then
-        ip_addr=$(ip -o -4 addr show 2>/dev/null | awk '$2 != "lo" { sub(/\/.*/, "", $4); if ($4 !~ /^127\./) { print $4; exit } }')
+        ip_addr=$(ip -o -4 addr show 2>/dev/null | awk '$2 != "lo" && $2 !~ /^(docker|br-|veth|virbr)/ { sub(/\/.*/, "", $4); if ($4 !~ /^127\./) { print $4; exit } }')
     fi
     if [ -z "$ip_addr" ] && need_cmd ifconfig; then
         ip_addr=$(ifconfig 2>/dev/null | awk '/inet / { ip=$2; sub(/^addr:/, "", ip); sub(/\/.*/, "", ip); if (ip != "127.0.0.1") { print ip; exit } }')
@@ -491,11 +494,17 @@ proc_mem() {
 
 show_panel_info() {
     step "面板信息"
-    ip_addr=$(detect_ip)
+    local_ip=$(detect_ip)
+    public_ip=$(public_ip_quick)
     entry=$(security_entry)
-    url="http://$ip_addr:$PORT/"
-    [ -n "$entry" ] && url="http://$ip_addr:$PORT/$entry/"
-    printf '  访问地址  %s\n' "$url"
+    suffix=""
+    [ -n "$entry" ] && suffix="/$entry"
+    if [ -n "$public_ip" ] && [ "$public_ip" != "-" ] && [ "$public_ip" != "$local_ip" ]; then
+        printf '  公网地址  http://%s:%s%s/\n' "$public_ip" "$PORT" "$suffix"
+        printf '  内网地址  http://%s:%s%s/\n' "$local_ip" "$PORT" "$suffix"
+    else
+        printf '  访问地址  http://%s:%s%s/\n' "$local_ip" "$PORT" "$suffix"
+    fi
     printf '  端口      %s\n' "$PORT"
     printf '  数据目录  %s\n' "$DATA_DIR"
     printf '  程序版本  %s\n' "$QDP_VERSION"
@@ -1283,9 +1292,16 @@ do_install() {
     ok "安装完成"
     if has_choice 0 && [ -f "$BIN" ]; then
         entry=$(security_entry)
-        url="http://$(detect_ip):$PORT/"
-        [ -n "$entry" ] && url="http://$(detect_ip):$PORT/$entry/"
-        printf '  面板地址  %s\n' "$url"
+        suffix=""
+        [ -n "$entry" ] && suffix="/$entry"
+        local_ip=$(detect_ip)
+        public_ip=$(public_ip_quick)
+        if [ -n "$public_ip" ] && [ "$public_ip" != "-" ] && [ "$public_ip" != "$local_ip" ]; then
+            printf '  公网地址  http://%s:%s%s/\n' "$public_ip" "$PORT" "$suffix"
+            printf '  内网地址  http://%s:%s%s/\n' "$local_ip" "$PORT" "$suffix"
+        else
+            printf '  面板地址  http://%s:%s%s/\n' "$local_ip" "$PORT" "$suffix"
+        fi
         printf '  初始账户  admin / password（请登录后立即修改）\n'
         printf '  下一步    登录后到「设置 → 安全入口」自定义访问路径\n'
         printf '  管理命令  输入 qd 打开菜单；或 qd info / qd components / qd update\n'

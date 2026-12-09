@@ -20,7 +20,7 @@ import (
 	"qdpanel/internal/sysinfo"
 )
 
-const Version = "1.3.4"
+const Version = "1.3.5"
 
 type App struct {
 	store      *kvstore.Store
