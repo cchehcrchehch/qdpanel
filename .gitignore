@@ -1,6 +1,6 @@
 web/node_modules/
 web/dist/
 release/
-qdpanel-full.tar.gz
+/qdpanel-full.tar.gz
 *.log
 .DS_Store
