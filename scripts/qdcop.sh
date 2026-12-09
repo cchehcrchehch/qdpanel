@@ -30,7 +30,7 @@
 
 set -eu
 
-QDP_VERSION="1.3.5"
+QDP_VERSION="1.3.6"
 REPO_SLUG="cchehcrchehch/qdpanel"
 GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
@@ -537,16 +537,85 @@ lxc_compatible() {
     return 0
 }
 
+docker_write_mirrors() {
+    [ -f /etc/docker/daemon.json ] && return 0
+    mkdir -p /etc/docker 2>/dev/null || return 0
+    cat > /etc/docker/daemon.json <<'EOF'
+{
+  "registry-mirrors": [
+    "https://docker.1ms.run",
+    "https://docker.xuanyuan.me",
+    "https://docker.m.daocloud.io",
+    "https://hub.rat.dev"
+  ]
+}
+EOF
+    ok "已写入 Docker 镜像加速配置（/etc/docker/daemon.json）"
+}
+
 install_docker() {
-    case "$(detect_pm)" in
-        apk) pkg_install docker ;; 
-        apt) pkg_install docker.io ;; 
-        dnf|yum|pacman) pkg_install docker ;; 
-        *) return 1 ;; 
-    esac && {
-        (systemctl enable --now docker >/dev/null 2>&1 || rc-update add docker default >/dev/null 2>&1 || true)
-        ok "Docker 已安装"
-    }
+    step "安装 Docker"
+    if need_cmd docker; then
+        ok "Docker 已安装：$(docker --version 2>/dev/null)"
+        docker_write_mirrors
+        return 0
+    fi
+
+    pm=$(detect_pm)
+    mirror="${QDP_DOCKER_MIRROR:-https://mirrors.aliyun.com/docker-ce}"
+    installed=1
+    case "$pm" in
+        apt)
+            . /etc/os-release 2>/dev/null || true
+            distro="${ID:-ubuntu}"
+            [ "$distro" = "linuxmint" ] && distro="ubuntu"
+            codename="${VERSION_CODENAME:-$(lsb_release -cs 2>/dev/null || echo bookworm)}"
+            arch="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
+            install -m 0755 -d /etc/apt/keyrings 2>/dev/null || true
+            if curl -fsSL --max-time 30 "$mirror/linux/$distro/gpg" -o /etc/apt/keyrings/docker.asc 2>/dev/null; then
+                chmod a+r /etc/apt/keyrings/docker.asc 2>/dev/null || true
+                printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] %s/linux/%s %s stable\n' \
+                    "$arch" "$mirror" "$distro" "$codename" > /etc/apt/sources.list.d/docker.list
+                update_index >/dev/null 2>&1 || true
+                DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin >/dev/null 2>&1 && installed=0
+                [ "$installed" != "0" ] && { rm -f /etc/apt/sources.list.d/docker.list; pkg_install docker.io >/dev/null 2>&1 && installed=0; }
+            else
+                pkg_install docker.io >/dev/null 2>&1 && installed=0
+            fi
+            ;;
+        yum|dnf)
+            if curl -fsSL --max-time 30 "$mirror/linux/centos/docker-ce.repo" -o /etc/yum.repos.d/docker-ce.repo 2>/dev/null; then
+                sed -i 's|download.docker.com|mirrors.aliyun.com/docker-ce|g' /etc/yum.repos.d/docker-ce.repo 2>/dev/null || true
+                $pm install -y docker-ce docker-ce-cli containerd.io >/dev/null 2>&1 && installed=0
+            fi
+            [ "$installed" != "0" ] && { $pm install -y docker >/dev/null 2>&1 && installed=0; }
+            ;;
+        apk)
+            if grep -q 'dl-cdn.alpinelinux.org' /etc/apk/repositories 2>/dev/null; then
+                sed -i 's|dl-cdn.alpinelinux.org|mirrors.aliyun.com|g' /etc/apk/repositories 2>/dev/null || true
+            fi
+            update_index >/dev/null 2>&1 || true
+            apk add --no-cache docker docker-cli-compose >/dev/null 2>&1 && installed=0
+            ;;
+        pacman)
+            pacman -Sy --noconfirm docker >/dev/null 2>&1 && installed=0
+            ;;
+    esac
+
+    # 国内镜像源均不可用时，回退官方脚本
+    if [ "$installed" != "0" ]; then
+        warn "包管理器安装失败，尝试官方脚本（国内可能较慢）"
+        curl -fsSL --max-time 120 https://get.docker.com | sh >/dev/null 2>&1 && installed=0
+    fi
+
+    if [ "$installed" = "0" ]; then
+        docker_write_mirrors
+        (systemctl enable --now docker >/dev/null 2>&1 || rc-update add docker default >/dev/null 2>&1 || service docker start >/dev/null 2>&1 || true)
+        ok "Docker 已安装并配置国内镜像加速"
+        return 0
+    fi
+    warn "Docker 安装失败：请检查网络，或手动执行 curl -fsSL https://get.docker.com | sh"
+    return 1
 }
 
 install_kvm() {
