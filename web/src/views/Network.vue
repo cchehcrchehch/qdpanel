@@ -305,7 +305,7 @@ onMounted(load)
 }
 
 .mesh-card {
-  background: linear-gradient(180deg, #151d2c 0%, #101724 100%);
+  background: var(--qd-card-bg);
   border: 1px solid var(--qd-border);
   border-radius: 12px;
   padding: 18px;

@@ -74,9 +74,9 @@
         <div class="qd-card form-card">
           <el-form :model="form" label-width="120px">
             <el-form-item label="主题">
-              <el-radio-group v-model="form.theme">
+              <el-radio-group v-model="form.theme" @change="onThemeChange">
                 <el-radio-button label="dark">深色</el-radio-button>
-                <el-radio-button label="light" disabled>浅色（开发中）</el-radio-button>
+                <el-radio-button label="light">浅色</el-radio-button>
               </el-radio-group>
             </el-form-item>
             <el-form-item label="界面语言">
@@ -278,6 +278,10 @@ async function load() {
   aiForm.api_key = ''
   const matched = providers.value.find((p) => p.base_url && p.base_url === cfg.base_url)
   aiForm.provider = matched ? matched.key : cfg.base_url ? 'custom' : ''
+}
+
+function onThemeChange(theme: 'dark' | 'light') {
+  app.setTheme(theme).catch(() => {})
 }
 
 async function saveAI() {

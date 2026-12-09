@@ -19,6 +19,13 @@
           <span>{{ currentTitle }}</span>
         </div>
         <div class="top-right">
+          <button
+            class="theme-toggle"
+            :title="app.theme === 'dark' ? '切换到浅色' : '切换到深色'"
+            @click="app.toggleTheme()"
+          >
+            <el-icon :size="16"><Sunny v-if="app.theme === 'dark'" /><Moon v-else /></el-icon>
+          </button>
           <div class="metric">
             <span class="metric-label">CPU</span>
             <span class="metric-value">{{ stats.cpuOk ? stats.cpu.toFixed(0) + '%' : '--' }}</span>
@@ -62,7 +69,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, Expand } from '@element-plus/icons-vue'
+import { ArrowDown, Expand, Moon, Sunny } from '@element-plus/icons-vue'
 import { api } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
@@ -137,7 +144,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   padding: 0 22px;
   border-bottom: 1px solid var(--qd-border);
-  background: rgba(10, 14, 22, 0.6);
+  background: var(--qd-topbar-bg);
   backdrop-filter: blur(12px);
 }
 

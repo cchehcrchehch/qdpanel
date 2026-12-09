@@ -123,7 +123,7 @@ const menu = computed(() => {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: linear-gradient(180deg, #0f1521 0%, #0b1019 100%);
+  background: var(--qd-sidebar-bg);
 }
 
 .brand {

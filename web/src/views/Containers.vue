@@ -203,7 +203,7 @@ onMounted(load)
 }
 
 .sum-card {
-  background: linear-gradient(180deg, #151d2c 0%, #101724 100%);
+  background: var(--qd-card-bg);
   border: 1px solid var(--qd-border);
   border-radius: 12px;
   padding: 16px 18px;
@@ -254,7 +254,7 @@ onMounted(load)
   margin: 0;
   height: 100%;
   overflow: auto;
-  background: #0a0e16;
+  background: var(--qd-code-bg);
   border: 1px solid var(--qd-border);
   border-radius: 10px;
   padding: 14px;

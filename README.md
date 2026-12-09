@@ -5,7 +5,7 @@
 后端为 Go 标准库实现（无任何第三方依赖），前端为 Vue 3 + Vite + TypeScript + Element Plus + ECharts，容器、虚拟机、组网等能力全部按需选装，不预装也不强依赖。
 
 - 发布包体积约 3.2 MB，后端二进制 5.8 MB，常驻内存约 30–50 MB
-- 一条命令打开管理菜单（选择型安装，不会静默全装）：`curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.0/scripts/qdcop.sh | sh`
+- 一条命令打开管理菜单（选择型安装，不会静默全装）：`curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.1/scripts/qdcop.sh | sh`
 
 ## 仓库与下载源
 
@@ -13,9 +13,9 @@
 | --- | --- |
 | GitHub 源码 | https://github.com/cchehcrchehch/qdpanel |
 | Gitee 源码 | https://gitee.com/Sddccce/qdpanel |
-| CDN 脚本（备用） | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.0/scripts/qdcop.sh |
-| CDN 备二 | https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.0/scripts/qdcop.sh |
-| CDN 安装包 | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.0/dist/qdpanel-full.tar.gz |
+| CDN 脚本（备用） | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.1/scripts/qdcop.sh |
+| CDN 备二 | https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.1/scripts/qdcop.sh |
+| CDN 安装包 | https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.1/dist/qdpanel-full.tar.gz |
 
 安装脚本会按「Gitee → jsDelivr → gcore → GitHub」依次尝试下载安装包，每个源下载后都校验文件完整性，不可用则自动切换；也可用 `QDP_MIRROR` 指定自定义镜像。
 
@@ -33,7 +33,7 @@
 | 数据中心 | 多节点纳管、分组、在线探测与延迟 |
 | 终端 | WebSocket + PTY 的真实 Shell，支持尺寸自适应与 shell 回退 |
 | 安全 | 安全入口、登录失败锁定、账户管理 |
-| 设置 | 面板标题、安全入口、密码、主题语言、专业模式、Docker 镜像源、SSH 端口、时区 |
+| 设置 | 面板标题、安全入口、密码、浅色/深色主题、专业模式、Docker 镜像源、SSH 端口、时区 |
 | 专业模式 | 开关在「设置 → 专业设置」，开启后才显示数据中心与面板子账户管理 |
 | AI Agent | 接入 OpenAI 兼容接口（DeepSeek / 通义 / Kimi / OpenAI），工具调用只做只读诊断，多会话与流式回答 |
 | 新手引导 | 初始化步骤进度，未完成项按需引导到对应模块 |
@@ -92,7 +92,7 @@ qdpanel/
 
 ```sh
 # CDN（推荐，国内外均可访问）
-curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.0/scripts/qdcop.sh | sh
+curl -fsSL https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.1/scripts/qdcop.sh | sh
 
 # GitHub
 curl -fsSL https://raw.githubusercontent.com/cchehcrchehch/qdpanel/main/scripts/qdcop.sh | sh
@@ -119,9 +119,9 @@ qd reset-password <新密码>   # 忘记密码时可在服务器上重置
 
 1. 下载安装包并上传到服务器
 
-   - CDN：https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.0/dist/qdpanel-full.tar.gz
-   - GitHub：https://github.com/cchehcrchehch/qdpanel/releases/download/v1.1.0/qdpanel-full.tar.gz
-   - Gitee（公开后）：https://gitee.com/Sddccce/qdpanel/releases/download/v1.1.0/qdpanel-full.tar.gz
+   - CDN：https://cdn.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.1/dist/qdpanel-full.tar.gz
+   - GitHub：https://github.com/cchehcrchehch/qdpanel/releases/download/v1.1.1/qdpanel-full.tar.gz
+   - Gitee（公开后）：https://gitee.com/Sddccce/qdpanel/releases/download/v1.1.1/qdpanel-full.tar.gz
 
 2. 解压后执行安装
 
@@ -253,6 +253,12 @@ go run . -addr 127.0.0.1:8090 -data /tmp/qdpanel-data
 - 需要改变系统状态时，模型只给出建议与面板页面位置
 - 对话内容会缓存到 `data/ai-sessions.json`（最多 30 个会话），可在页面中清空或删除
 
+## 界面与主题
+
+顶栏右侧可一键切换浅色/深色，选择会保存到面板设置，登录后自动应用；首屏脚本会在渲染前读取本地偏好，避免闪烁。
+
+视觉上参照 1Panel / kpanel / jzpanel 的卡片化布局：侧栏分组菜单、统计卡、紧凑表格、状态徽标，颜色均由 CSS 变量驱动，两套主题共用同一组件结构。
+
 ## 虚拟化管理（KVM）
 
 虚拟机页面参考 PVE 的操作模型，全部基于本地 `virsh` / `virt-install`，不依赖外部管理平台：
@@ -293,7 +299,7 @@ TLS 握手阶段就连接失败，与文件内容无关，通常是服务器访�
 # 国内 Gitee
 curl -fsSL https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
 # jsDelivr 备用节点
-curl -fsSL https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.0/scripts/qdcop.sh | sh
+curl -fsSL https://gcore.jsdelivr.net/gh/cchehcrchehch/qdpanel@v1.1.1/scripts/qdcop.sh | sh
 # 用 wget（TLS 栈不同，部分环境能过）
 wget -O - https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
 ```
@@ -302,7 +308,7 @@ wget -O - https://gitee.com/Sddccce/qdpanel/raw/main/scripts/qdcop.sh | sh
 
 ```sh
 # 本机
-curl -fLO https://gitee.com/Sddccce/qdpanel/releases/download/v1.1.0/qdpanel-full.tar.gz
+curl -fLO https://gitee.com/Sddccce/qdpanel/releases/download/v1.1.1/qdpanel-full.tar.gz
 scp qdpanel-full.tar.gz root@服务器IP:/root/
 
 # 服务器

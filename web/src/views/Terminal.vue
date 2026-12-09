@@ -207,7 +207,7 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   padding: 10px 12px;
-  background: #0a0e16;
+  background: var(--qd-code-bg);
 
   :deep(.xterm) {
     height: 100%;

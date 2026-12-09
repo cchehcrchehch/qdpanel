@@ -8,6 +8,10 @@ import '@xterm/xterm/css/xterm.css'
 import App from './App.vue'
 import router from './router'
 import './styles/main.scss'
+import { applyThemeToDOM, initialTheme } from './stores/app'
+
+// 首屏前先应用主题，避免闪烁
+applyThemeToDOM(initialTheme())
 
 const app = createApp(App)
 app.use(createPinia())

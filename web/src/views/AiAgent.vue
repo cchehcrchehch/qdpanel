@@ -244,7 +244,7 @@ onMounted(async () => {
   flex-direction: column;
   border: 1px solid var(--qd-border);
   border-radius: 12px;
-  background: linear-gradient(180deg, #141b29 0%, #101724 100%);
+  background: var(--qd-card-bg);
   height: calc(100vh - 210px);
   min-height: 420px;
   overflow: hidden;

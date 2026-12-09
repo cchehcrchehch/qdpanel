@@ -37,7 +37,7 @@ const tint = computed(() => (props.color ? props.color : 'rgba(59,130,246,.16)')
 
 <style scoped lang="scss">
 .stat-card {
-  background: linear-gradient(180deg, #151d2c 0%, #101724 100%);
+  background: var(--qd-card-bg);
   border: 1px solid var(--qd-border);
   border-radius: 12px;
   padding: 16px 18px;
