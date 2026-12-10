@@ -30,7 +30,7 @@
 
 set -eu
 
-QDP_VERSION="1.3.8"
+QDP_VERSION="1.3.9"
 REPO_SLUG="cchehcrchehch/qdpanel"
 GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
@@ -279,6 +279,25 @@ install_panel() {
     step "4/7 部署 QdPanel 面板"
     mkdir -p "$INSTALL_DIR" "$DATA_DIR"
 
+    # 安装前备份，失败时回滚
+    backdir=""
+    if [ -f "$BIN" ] || [ -d "$WEB_DIR" ]; then
+        backdir="$INSTALL_DIR/.backup-$(date +%Y%m%d%H%M%S 2>/dev/null || echo $$)"
+        mkdir -p "$backdir" 2>/dev/null || backdir=""
+        if [ -n "$backdir" ]; then
+            [ -f "$BIN" ] && cp "$BIN" "$backdir/qdpanel-server" 2>/dev/null || true
+            [ -d "$WEB_DIR" ] && cp -R "$WEB_DIR" "$backdir/webdist" 2>/dev/null || true
+            log "已备份现有版本到 $backdir"
+        fi
+    fi
+
+    rollback_install() {
+        [ -n "$backdir" ] && [ -d "$backdir" ] || return 0
+        warn "安装失败，回滚到上一版本"
+        [ -f "$backdir/qdpanel-server" ] && cp "$backdir/qdpanel-server" "$BIN" 2>/dev/null || true
+        [ -d "$backdir/webdist" ] && { rm -rf "$WEB_DIR"; cp -R "$backdir/webdist" "$WEB_DIR" 2>/dev/null || true; }
+    }
+
     payload=""
     payload=$(find_payload 2>/dev/null) || payload=""
     if [ -n "$payload" ] && ! verify_payload "$payload"; then
@@ -310,12 +329,20 @@ install_panel() {
             log "解压安装包"
             tmpd=$(mktemp -d 2>/dev/null || echo "/tmp/qdp.$$")
             mkdir -p "$tmpd"
-            tar -xzf "$payload" -C "$tmpd" || die "解压失败"
-            [ -f "$tmpd/qdpanel-server" ] || die "安装包缺少 qdpanel-server"
+            if ! tar -xzf "$payload" -C "$tmpd"; then
+                rm -rf "$tmpd"
+                rollback_install
+                die "解压失败，已回滚"
+            fi
+            if [ ! -f "$tmpd/qdpanel-server" ]; then
+                rm -rf "$tmpd"
+                rollback_install
+                die "安装包缺少 qdpanel-server，已回滚"
+            fi
             install -m 755 "$tmpd/qdpanel-server" "$BIN" 2>/dev/null || { cp "$tmpd/qdpanel-server" "$BIN"; chmod 755 "$BIN"; }
             if [ -d "$tmpd/webdist" ]; then
                 rm -rf "$WEB_DIR"
-                cp -R "$tmpd/webdist" "$WEB_DIR"
+                cp -R "$tmpd/webdist" "$WEB_DIR" || { rm -rf "$tmpd"; rollback_install; die "写入 webdist 失败，已回滚"; }
             fi
             [ -f "$tmpd/qdcop.sh" ] && install -m 755 "$tmpd/qdcop.sh" "$INSTALL_DIR/qdcop.sh" 2>/dev/null || true
             rm -rf "$tmpd"
@@ -1393,10 +1420,15 @@ copy_script() {
 # ---------- 主流程 ----------
 preflight_check() {
     step "环境预检"
+    pf_fail=0
+    pf_warn=0
+    pf_f() { printf '%s[FAIL]%s %s\n' "$c_err" "$c_off" "$*"; pf_fail=$((pf_fail + 1)); }
+    pf_w() { warn "$*"; pf_warn=$((pf_warn + 1)); }
+
     if [ "$(id -u)" -eq 0 ]; then
         ok "root 权限"
     else
-        warn "当前非 root，安装需要 root 权限"
+        pf_f "当前非 root，安装需要 root 权限"
     fi
 
     printf '  系统      %s\n' "$(os_release_name)"
@@ -1406,7 +1438,7 @@ preflight_check() {
     pm=$(detect_pm)
     case "$pm" in
         apt|dnf|yum|apk|pacman|zypper) ok "包管理器 $pm" ;;
-        *) warn "未识别包管理器，组件安装可能失败" ;;
+        *) pf_w "未识别包管理器，组件安装可能失败" ;;
     esac
 
     if [ -d /run/systemd/system ]; then
@@ -1414,27 +1446,36 @@ preflight_check() {
     elif command -v rc-update >/dev/null 2>&1; then
         ok "初始化系统 OpenRC"
     else
-        warn "未检测到 systemd/OpenRC，将以 nohup 方式后台运行"
+        pf_w "未检测到 systemd/OpenRC，将以 nohup 方式后台运行"
     fi
 
     avail_kb=$(df -Pk / 2>/dev/null | awk 'NR==2 {print $4}')
     if [ -n "$avail_kb" ] && [ "$avail_kb" -lt 1048576 ]; then
-        warn "根分区可用空间不足 1GB（$(df -h / 2>/dev/null | awk 'NR==2 {print $4}')）"
+        pf_w "根分区可用空间不足 1GB（$(df -h / 2>/dev/null | awk 'NR==2 {print $4}')）"
     else
         ok "磁盘可用 $(df -h / 2>/dev/null | awk 'NR==2 {print $4}')"
     fi
 
     mem_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo 2>/dev/null)
     if [ -n "$mem_kb" ] && [ "$mem_kb" -lt 262144 ]; then
-        warn "物理内存低于 256MB，建议至少 512MB"
+        pf_w "物理内存低于 256MB，建议至少 512MB"
     else
         ok "内存 $(mem_summary)"
     fi
 
     if need_cmd ss && ss -lnt 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${PORT}$"; then
-        warn "端口 $PORT 已被占用，可用 QDP_PORT 指定其他端口"
+        pf_w "端口 $PORT 已被占用，可用 QDP_PORT 指定其他端口"
     else
         ok "端口 $PORT 可用"
+    fi
+
+    printf '\n  预检结果：%s 项失败，%s 项警告\n' "$pf_fail" "$pf_warn"
+    if [ "$pf_fail" -gt 0 ]; then
+        if [ "${QDP_FORCE:-0}" = "1" ]; then
+            warn "存在失败项，QDP_FORCE=1 继续"
+        else
+            die "预检未通过，请修复后重试，或 QDP_FORCE=1 强制继续"
+        fi
     fi
 }
 
