@@ -30,7 +30,7 @@
 
 set -eu
 
-QDP_VERSION="1.4.5"
+QDP_VERSION="1.4.6"
 REPO_SLUG="cchehcrchehch/qdpanel"
 GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
@@ -1166,6 +1166,7 @@ main_menu() {
         printf '  4.    用脚本管理服务器\n'
         printf '  5.    生成本机接入凭据\n'
         printf '  6.    卸载 QdPanel 面板\n'
+        printf '  7.    更新面板（含备份与失败回滚）\n'
         printf '%s----------------------------------------%s\n' "$c_info" "$c_off"
         printf '  0.0   更新脚本\n'
         printf '  0.    退出脚本\n'
@@ -1178,6 +1179,7 @@ main_menu() {
             4) menu_manage ;;
             5) gen_cluster_credential ;;
             6) do_uninstall ;;
+            7) require_root; do_update ;;
             0.0) self_update ;;
             0|"") log "退出脚本"; break ;;
             *) warn "无效选项：$choice" ;;

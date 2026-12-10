@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"qdpanel/internal/dockerx"
 	"qdpanel/internal/procutil"
 )
 
@@ -49,7 +50,10 @@ func findDockerApp(key string) (dockerApp, bool) {
 	return dockerApp{}, false
 }
 
-func renderCompose(app dockerApp, name string, ports []string) string {
+func renderCompose(app dockerApp, name string, ports []string, extraEnv []string) string {
+	env := append([]string{}, app.Env...)
+	env = append(env, extraEnv...)
+
 	var b strings.Builder
 	b.WriteString("services:\n")
 	b.WriteString("  " + name + ":\n")
@@ -68,9 +72,9 @@ func renderCompose(app dockerApp, name string, ports []string) string {
 			b.WriteString("      - " + v + "\n")
 		}
 	}
-	if len(app.Env) > 0 {
+	if len(env) > 0 {
 		b.WriteString("    environment:\n")
-		for _, e := range app.Env {
+		for _, e := range env {
 			b.WriteString("      - " + e + "\n")
 		}
 	}
@@ -80,20 +84,48 @@ func renderCompose(app dockerApp, name string, ports []string) string {
 	return b.String()
 }
 
+// composeStatus 返回项目内运行数与总数
+func composeStatus(project string) (running int, total int) {
+	out, err := procutil.Run(15*time.Second, "docker", "ps", "-a",
+		"--filter", "label=com.docker.compose.project="+project,
+		"--format", "{{.State}}")
+	if err != nil {
+		return 0, 0
+	}
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		total++
+		if line == "running" {
+			running++
+		}
+	}
+	return running, total
+}
+
 // handleDockerApps 返回模板与是否已部署
 func (a *App) handleDockerApps(w http.ResponseWriter, r *http.Request) {
 	type item struct {
 		dockerApp
 		Deployed bool   `json:"deployed"`
+		Running  int    `json:"running"`
+		Total    int    `json:"total"`
 		Dir      string `json:"dir,omitempty"`
 	}
 	list := make([]item, 0, len(dockerApps()))
 	for _, app := range dockerApps() {
 		dir := filepath.Join(a.cfg.DataDir, "docker-apps", app.Key)
 		_, err := os.Stat(filepath.Join(dir, "docker-compose.yml"))
-		list = append(list, item{dockerApp: app, Deployed: err == nil, Dir: dir})
+		deployed := err == nil
+		running, total := 0, 0
+		if deployed && dockerx.Available() {
+			running, total = composeStatus(app.Key)
+		}
+		list = append(list, item{dockerApp: app, Deployed: deployed, Running: running, Total: total, Dir: dir})
 	}
-	ok(w, map[string]any{"items": list})
+	ok(w, map[string]any{"items": list, "docker_ready": dockerx.Available()})
 }
 
 // handleDockerAppDeploy 生成 compose 并启动
@@ -102,9 +134,14 @@ func (a *App) handleDockerAppDeploy(w http.ResponseWriter, r *http.Request) {
 		Key   string   `json:"key"`
 		Name  string   `json:"name"`
 		Ports []string `json:"ports"`
+		Env   []string `json:"env"`
 	}
 	if err := decode(r, &req); err != nil {
 		fail(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if !dockerx.Available() {
+		fail(w, http.StatusBadRequest, "未检测到可用的 Docker，请先在应用市场安装并启动 Docker")
 		return
 	}
 	app, found := findDockerApp(req.Key)
@@ -124,22 +161,31 @@ func (a *App) handleDockerAppDeploy(w http.ResponseWriter, r *http.Request) {
 	if len(ports) == 0 {
 		ports = app.Ports
 	}
+
 	dir := filepath.Join(a.cfg.DataDir, "docker-apps", app.Key)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		fail(w, http.StatusInternalServerError, "创建目录失败")
 		return
 	}
 	composePath := filepath.Join(dir, "docker-compose.yml")
-	if err := os.WriteFile(composePath, []byte(renderCompose(app, name, ports)), 0o644); err != nil {
+	if err := os.WriteFile(composePath, []byte(renderCompose(app, name, ports, req.Env)), 0o644); err != nil {
 		fail(w, http.StatusInternalServerError, "写入 compose 失败")
 		return
 	}
-	out, err := procutil.Run(180*time.Second, "docker", "compose", "-f", composePath, "up", "-d")
+	out, err := procutil.Run(300*time.Second, "docker", "compose", "-f", composePath, "up", "-d")
 	if err != nil {
-		fail(w, http.StatusBadGateway, "部署失败："+strings.TrimSpace(out))
+		msg := strings.TrimSpace(out)
+		if msg == "" {
+			msg = "docker compose 执行失败（可能拉取镜像超时或端口被占用）"
+		}
+		fail(w, http.StatusBadGateway, "部署失败："+msg)
 		return
 	}
-	ok(w, map[string]any{"key": app.Key, "name": name, "dir": dir, "output": strings.TrimSpace(out)})
+	running, total := composeStatus(app.Key)
+	ok(w, map[string]any{
+		"key": app.Key, "name": name, "dir": dir,
+		"output": strings.TrimSpace(out), "running": running, "total": total,
+	})
 }
 
 // handleDockerAppRemove 停止并删除部署目录中的容器
@@ -155,7 +201,7 @@ func (a *App) handleDockerAppRemove(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "该应用尚未部署")
 		return
 	}
-	out, err := procutil.Run(120*time.Second, "docker", "compose", "-f", composePath, "down")
+	out, err := procutil.Run(120*time.Second, "docker", "compose", "-f", composePath, "down", "--remove-orphans")
 	if err != nil {
 		fail(w, http.StatusBadGateway, "停止失败："+strings.TrimSpace(out))
 		return

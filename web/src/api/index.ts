@@ -264,8 +264,8 @@ export const api = {
 
   dockerMirrors: () => http.get<any, DockerMirrorState>('/docker/mirrors'),
   dockerApps: () => http.get<any, { items: any[] }>('/docker/apps'),
-  dockerAppDeploy: (payload: { key: string; name: string; ports: string[] }) =>
-    http.post<any, any>('/docker/apps/deploy', payload, { timeout: 200000 }),
+  dockerAppDeploy: (payload: { key: string; name: string; ports: string[]; env?: string[] }) =>
+    http.post<any, any>('/docker/apps/deploy', payload, { timeout: 320000 }),
   dockerAppRemove: (key: string) => http.delete<any, any>(`/docker/apps/${key}`),
   updateDockerMirrors: (payload: { mirrors: string[]; apply?: boolean }) =>
     http.put<any, DockerMirrorState>('/docker/mirrors', payload),

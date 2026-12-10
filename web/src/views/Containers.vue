@@ -125,7 +125,9 @@
             <div v-for="app in filteredStore" :key="app.key" class="store-card">
               <div class="store-head">
                 <strong>{{ app.name }}</strong>
-                <el-tag v-if="app.deployed" size="small" type="success">已部署</el-tag>
+                <el-tag v-if="app.deployed" size="small" type="success">
+                  {{ app.total ? `运行 ${app.running}/${app.total}` : '已部署' }}
+                </el-tag>
               </div>
               <p class="store-desc">{{ app.desc }}</p>
               <div class="store-meta qd-mono">{{ app.image }}</div>
@@ -160,6 +162,9 @@
         </el-form-item>
         <el-form-item label="端口映射（每行一个，宿主机:容器）">
           <el-input v-model="deployForm.ports" type="textarea" :rows="4" placeholder="8080:80" />
+        </el-form-item>
+        <el-form-item label="环境变量（每行一个 KEY=VALUE）">
+          <el-input v-model="deployForm.env" type="textarea" :rows="3" placeholder="例如 MYSQL_ROOT_PASSWORD=mysecret" />
         </el-form-item>
         <div class="hint">数据目录会创建在面板数据目录的 docker-apps/{{ deployForm.key }}，自动生成 docker-compose.yml 并启动。</div>
       </el-form>
@@ -196,7 +201,7 @@ const storeCategory = ref('all')
 const storeLoading = ref(false)
 const deployVisible = ref(false)
 const deploying = ref(false)
-const deployForm = reactive({ key: '', name: '', ports: '' })
+const deployForm = reactive({ key: '', name: '', ports: '', env: '' })
 
 const filteredStore = computed(() =>
   storeCategory.value === 'all' ? storeApps.value : storeApps.value.filter((a) => a.category === storeCategory.value)
@@ -216,6 +221,7 @@ function openDeploy(app: any) {
   deployForm.key = app.key
   deployForm.name = app.key
   deployForm.ports = (app.ports || []).join('\n')
+  deployForm.env = ''
   deployVisible.value = true
 }
 
@@ -226,11 +232,16 @@ async function doDeploy() {
       .split('\n')
       .map((s) => s.trim())
       .filter(Boolean)
-    await api.dockerAppDeploy({ key: deployForm.key, name: deployForm.name.trim(), ports })
-    ElMessage.success('已启动部署，稍后在容器列表查看')
+    const env = deployForm.env
+      .split('\n')
+      .map((s) => s.trim())
+      .filter((s) => s.includes('='))
+    const res = await api.dockerAppDeploy({ key: deployForm.key, name: deployForm.name.trim(), ports, env })
+    ElMessage.success(`已部署：${res.total} 个容器，运行中 ${res.running}`)
     deployVisible.value = false
     await Promise.all([load(), loadStore()])
-  } catch {
+  } catch (e: any) {
+    ElMessage.error(e?.message || '部署失败')
   } finally {
     deploying.value = false
   }
