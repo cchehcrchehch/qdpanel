@@ -173,9 +173,15 @@ function poll(id: string) {
       if (logEl.value) logEl.value.scrollTop = logEl.value.scrollHeight
       if (t.status !== 'running') {
         window.clearInterval(timer)
+        installingKey.value = ''
         await app.refresh()
         await load()
-        if (t.status === 'success') ElMessage.success(`${t.app_name} 安装完成`)
+        if (t.status === 'success') {
+          ElMessage.success(`${t.app_name} 安装完成`)
+        } else {
+          const last = (t.log || '').trim().split('\n').filter(Boolean).slice(-1)[0]
+          ElMessage.error(last || `${t.app_name} 安装失败`)
+        }
       }
     } catch {
       if (timer) window.clearInterval(timer)

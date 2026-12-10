@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"qdpanel/internal/appstore"
+	"qdpanel/internal/procutil"
 )
 
 type appView struct {
@@ -35,6 +36,9 @@ func (a *App) handleApps(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		installed := installedMap[app.Key]
+		if !installed && app.Cmd != "" {
+			installed = procutil.Exists(app.Cmd)
+		}
 		if installed && reason == "" {
 			reason = "已安装"
 		}
