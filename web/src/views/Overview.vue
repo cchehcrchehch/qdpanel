@@ -65,6 +65,7 @@
           <div class="qd-card-title"><h3>系统信息</h3></div>
           <div class="kv">
             <div class="row"><span>主机名</span><b>{{ overview.hostname || '-' }}</b></div>
+            <div class="row"><span>访问地址</span><b class="qd-mono access-addr">{{ accessAddr }}</b></div>
             <div class="row"><span>系统</span><b>{{ overview.os || '-' }}</b></div>
             <div class="row"><span>内核</span><b class="qd-mono">{{ overview.kernel || '-' }}</b></div>
             <div class="row"><span>架构</span><b>{{ overview.cpu.arch || '-' }}</b></div>
@@ -245,9 +246,25 @@ async function loadOnce() {
     const ov = await api.overview()
     applyOverview(ov)
     info.value = { os: ov.os, kernel: ov.kernel }
+    loadSystemInfo()
   } finally {
     loading.value = false
   }
+}
+
+const sysInfo = ref<any>({})
+const accessAddr = computed(() => {
+  const s = sysInfo.value
+  const ip = s.public_ip || s.local_ip
+  if (!ip) return location.origin
+  const port = s.port && s.port !== '80' && s.port !== '443' ? `:${s.port}` : ''
+  return `http://${ip}${port}/`
+})
+
+async function loadSystemInfo() {
+  try {
+    sysInfo.value = await api.systemInfo()
+  } catch {}
 }
 
 function connectStream() {
@@ -356,6 +373,12 @@ async function loadHistory() {
   display: flex;
   flex-direction: column;
   gap: 11px;
+
+  .access-addr {
+    font-size: 11.5px;
+    word-break: break-all;
+    text-align: right;
+  }
 
   .row {
     display: flex;

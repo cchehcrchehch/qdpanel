@@ -21,7 +21,7 @@ import (
 	"qdpanel/internal/sysinfo"
 )
 
-const Version = "1.4.7"
+const Version = "1.4.8"
 
 type App struct {
 	store      *kvstore.Store
@@ -30,6 +30,7 @@ type App struct {
 	mon        *sysinfo.Collector
 	history    *sysinfo.History
 	audit      *audit.Log
+	addrState  *addressState
 	appMgr     *appstore.Manager
 	aiAgent    *ai.Agent
 	aiSessions *ai.SessionStore
@@ -54,6 +55,7 @@ func New(store *kvstore.Store, cfg *config.Config, caps *capability.Detector, mo
 	a.history = sysinfo.NewHistory(cfg.DataDir, mon)
 	a.history.Start(time.Minute)
 	a.audit = audit.New(cfg.DataDir, 500)
+	a.initAddresses()
 	a.routes()
 	return a
 }

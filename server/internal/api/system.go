@@ -48,6 +48,7 @@ func (a *App) handleSystemInfo(w http.ResponseWriter, r *http.Request) {
 	ov := a.mon.Collect()
 	var setting kvstore.Setting
 	a.store.View(func(s *kvstore.State) { setting = s.Settings })
+	localIP, publicIP, port := a.addresses()
 	ok(w, map[string]any{
 		"hostname":   ov.Hostname,
 		"os":         ov.OS,
@@ -56,6 +57,9 @@ func (a *App) handleSystemInfo(w http.ResponseWriter, r *http.Request) {
 		"version":    Version,
 		"listen":     a.cfg.Addr,
 		"data_dir":   a.cfg.DataDir,
+		"local_ip":   localIP,
+		"public_ip":  publicIP,
+		"port":       port,
 		"panel_title": setting.PanelTitle,
 		"security_entry": setting.SecurityEntry,
 	})

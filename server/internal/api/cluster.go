@@ -36,10 +36,7 @@ func (a *App) handleClusterAccessToken(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 
-	base := "http://" + r.Host
-	if r.TLS != nil {
-		base = "https://" + r.Host
-	}
+	base := a.preferredBaseURL(r.Host, r.TLS != nil)
 	entry := ""
 	a.store.View(func(s *kvstore.State) { entry = strings.Trim(s.Settings.SecurityEntry, "/") })
 	if entry != "" {
