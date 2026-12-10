@@ -75,6 +75,27 @@
       <div class="ctx-item" @click="ctxRefresh"><el-icon><Refresh /></el-icon>刷新</div>
     </div>
 
+    <div class="status-widget" @click="openStatusWidget">
+      <div class="sw-head">
+        <span class="dot" :class="online ? 'on' : ''"></span>
+        <span>本机状态</span>
+        <span class="sw-nodes">{{ nodeCount }} 节点</span>
+      </div>
+      <div class="sw-row">
+        <span>CPU</span>
+        <b>{{ widgetCpu }}</b>
+        <div class="sw-bar"><i :style="{ width: widgetCpuRaw + '%' }"></i></div>
+      </div>
+      <div class="sw-row">
+        <span>内存</span>
+        <b>{{ widgetMem }}</b>
+      </div>
+      <div class="sw-row">
+        <span>磁盘</span>
+        <b>{{ widgetDisk }}</b>
+      </div>
+    </div>
+
     <div class="taskbar">
       <button class="start-btn" :class="{ open: startVisible }" @click.stop="startVisible = !startVisible">Q</button>
       <div class="tasks">
@@ -211,6 +232,12 @@ interface Win {
 const windows = reactive<Win[]>([])
 const startVisible = ref(false)
 const online = ref(true)
+const nodeCount = ref(0)
+const widgetCpu = ref('—')
+const widgetCpuRaw = ref(0)
+const widgetMem = ref('—')
+const widgetDisk = ref('—')
+let widgetTimer: number | undefined
 const version = ref('1.0.0')
 const hostname = ref('')
 const clock = reactive({ text: '' })
@@ -600,11 +627,28 @@ function tickClock() {
 
 async function loadOverview() {
   try {
-    await api.overview()
+    const data = await api.overview()
     online.value = true
+    const cpu = data.cpu?.available === false ? null : data.cpu?.usage
+    widgetCpu.value = cpu === null ? '受限' : `${(cpu || 0).toFixed(0)}%`
+    widgetCpuRaw.value = Math.min(100, Math.round(cpu || 0))
+    widgetMem.value = data.mem?.total ? `${(data.mem.usage || 0).toFixed(1)}%` : '—'
+    const root = (data.disks || []).find((d: any) => d.mount === '/') || (data.disks || [])[0]
+    widgetDisk.value = root && root.total ? `${(root.usage || 0).toFixed(1)}%` : '—'
   } catch {
     online.value = false
   }
+}
+
+async function loadNodeCount() {
+  try {
+    const res = await api.nodes()
+    nodeCount.value = (res.items || []).length
+  } catch {}
+}
+
+function openStatusWidget() {
+  openWindow({ path: '/cluster-monitor', label: '集群监控', icon: Odometer, color: 'linear-gradient(135deg,#0ea5a4,#2dd4bf)' })
 }
 
 function toClassic() {
@@ -618,7 +662,9 @@ onMounted(async () => {
   tickClock()
   clockTimer = window.setInterval(tickClock, 15000)
   await loadOverview()
+  loadNodeCount()
   monTimer = window.setInterval(loadOverview, 5000)
+  widgetTimer = window.setInterval(loadNodeCount, 20000)
   api
     .systemInfo()
     .then((info) => {
@@ -631,6 +677,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   if (clockTimer) window.clearInterval(clockTimer)
   if (monTimer) window.clearInterval(monTimer)
+  if (widgetTimer) window.clearInterval(widgetTimer)
 })
 </script>
 
@@ -1016,6 +1063,74 @@ onBeforeUnmount(() => {
 
   &:hover {
     background: #f3f7ff;
+  }
+}
+
+.status-widget {
+  position: absolute;
+  right: 18px;
+  bottom: 66px;
+  width: 214px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #e6ebf3;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.14);
+  backdrop-filter: blur(12px);
+  cursor: pointer;
+  z-index: 90000;
+
+  &:hover {
+    box-shadow: 0 20px 44px rgba(15, 23, 42, 0.2);
+  }
+}
+
+.sw-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: #374151;
+  margin-bottom: 8px;
+}
+
+.sw-nodes {
+  margin-left: auto;
+  font-size: 11px;
+  color: #8b94a3;
+}
+
+.sw-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  padding: 3px 0;
+
+  span {
+    color: #8b94a3;
+    width: 30px;
+  }
+
+  b {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px;
+    margin-left: auto;
+  }
+}
+
+.sw-bar {
+  width: 56px;
+  height: 4px;
+  border-radius: 2px;
+  background: #edf1f7;
+  overflow: hidden;
+
+  i {
+    display: block;
+    height: 100%;
+    background: linear-gradient(90deg, #3b82f6, #22d3ee);
+    transition: width 0.4s;
   }
 }
 

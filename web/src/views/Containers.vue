@@ -106,6 +106,38 @@
             </el-table>
           </div>
         </el-tab-pane>
+
+        <el-tab-pane label="应用商店" name="store">
+          <div class="store-toolbar">
+            <el-radio-group v-model="storeCategory" size="small">
+              <el-radio-button label="all">全部</el-radio-button>
+              <el-radio-button label="web">Web</el-radio-button>
+              <el-radio-button label="database">数据库</el-radio-button>
+              <el-radio-button label="storage">存储</el-radio-button>
+              <el-radio-button label="dev">开发</el-radio-button>
+              <el-radio-button label="monitor">监控</el-radio-button>
+            </el-radio-group>
+            <el-button size="small" @click="loadStore" :loading="storeLoading">
+              <el-icon><Refresh /></el-icon>
+            </el-button>
+          </div>
+          <div class="store-grid">
+            <div v-for="app in filteredStore" :key="app.key" class="store-card">
+              <div class="store-head">
+                <strong>{{ app.name }}</strong>
+                <el-tag v-if="app.deployed" size="small" type="success">已部署</el-tag>
+              </div>
+              <p class="store-desc">{{ app.desc }}</p>
+              <div class="store-meta qd-mono">{{ app.image }}</div>
+              <div class="store-ports qd-dim">{{ (app.ports || []).join(' · ') || '无端口映射' }}</div>
+              <div class="store-actions">
+                <el-button size="small" type="primary" @click="openDeploy(app)">部署</el-button>
+                <el-button v-if="app.deployed" size="small" @click="removeApp(app)">停止并移除</el-button>
+              </div>
+            </div>
+          </div>
+          <div v-if="!filteredStore.length" class="qd-dim store-empty">暂无应用</div>
+        </el-tab-pane>
       </el-tabs>
     </template>
 
@@ -120,11 +152,27 @@
         <el-button type="primary" :loading="pulling" @click="doPull">拉取</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="deployVisible" :title="`部署 ${deployForm.name}`" width="min(520px, 92vw)">
+      <el-form label-position="top">
+        <el-form-item label="容器名称">
+          <el-input v-model="deployForm.name" placeholder="例如 my-nginx" />
+        </el-form-item>
+        <el-form-item label="端口映射（每行一个，宿主机:容器）">
+          <el-input v-model="deployForm.ports" type="textarea" :rows="4" placeholder="8080:80" />
+        </el-form-item>
+        <div class="hint">数据目录会创建在面板数据目录的 docker-apps/{{ deployForm.key }}，自动生成 docker-compose.yml 并启动。</div>
+      </el-form>
+      <template #footer>
+        <el-button @click="deployVisible = false">取消</el-button>
+        <el-button type="primary" :loading="deploying" @click="doDeploy">部署</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { Download, Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { api, type ContainerItem } from '@/api'
@@ -142,6 +190,59 @@ const logText = ref('')
 const pullVisible = ref(false)
 const pullImage = ref('')
 const pulling = ref(false)
+
+const storeApps = ref<any[]>([])
+const storeCategory = ref('all')
+const storeLoading = ref(false)
+const deployVisible = ref(false)
+const deploying = ref(false)
+const deployForm = reactive({ key: '', name: '', ports: '' })
+
+const filteredStore = computed(() =>
+  storeCategory.value === 'all' ? storeApps.value : storeApps.value.filter((a) => a.category === storeCategory.value)
+)
+
+async function loadStore() {
+  storeLoading.value = true
+  try {
+    const res = await api.dockerApps()
+    storeApps.value = res.items || []
+  } finally {
+    storeLoading.value = false
+  }
+}
+
+function openDeploy(app: any) {
+  deployForm.key = app.key
+  deployForm.name = app.key
+  deployForm.ports = (app.ports || []).join('\n')
+  deployVisible.value = true
+}
+
+async function doDeploy() {
+  deploying.value = true
+  try {
+    const ports = deployForm.ports
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    await api.dockerAppDeploy({ key: deployForm.key, name: deployForm.name.trim(), ports })
+    ElMessage.success('已启动部署，稍后在容器列表查看')
+    deployVisible.value = false
+    await Promise.all([load(), loadStore()])
+  } catch {
+  } finally {
+    deploying.value = false
+  }
+}
+
+async function removeApp(app: any) {
+  try {
+    await api.dockerAppRemove(app.key)
+    ElMessage.success('已停止并移除')
+    await Promise.all([load(), loadStore()])
+  } catch {}
+}
 
 async function load() {
   loading.value = true
@@ -187,13 +288,95 @@ async function doPull() {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  loadStore()
+})
 </script>
 
 <style scoped lang="scss">
 .head-actions {
   display: flex;
   gap: 10px;
+}
+
+.store-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.store-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.store-card {
+  border: 1px solid var(--qd-border);
+  border-radius: 14px;
+  background: var(--qd-card-bg);
+  box-shadow: var(--qd-shadow);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  &:hover {
+    border-color: var(--qd-border-strong);
+  }
+}
+
+.store-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+
+  strong {
+    font-size: 14px;
+  }
+}
+
+.store-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--qd-text-dim);
+  line-height: 1.6;
+  min-height: 38px;
+}
+
+.store-meta {
+  font-size: 11px;
+  color: var(--qd-text-mute);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.store-ports {
+  font-size: 11.5px;
+}
+
+.store-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.store-empty {
+  padding: 24px;
+  text-align: center;
+  font-size: 12.5px;
+}
+
+.hint {
+  font-size: 11.5px;
+  color: var(--qd-text-mute);
+  line-height: 1.6;
 }
 
 .summary {

@@ -23,6 +23,9 @@ func (a *App) routes() {
 	a.mux.HandleFunc("POST /api/docker/images/pull", a.requireOperator(a.handleDockerPull))
 	a.mux.HandleFunc("GET /api/docker/mirrors", a.requireAuth(a.handleDockerMirrors))
 	a.mux.HandleFunc("PUT /api/docker/mirrors", a.requireAdmin(a.handleUpdateDockerMirrors))
+	a.mux.HandleFunc("GET /api/docker/apps", a.requireAuth(a.handleDockerApps))
+	a.mux.HandleFunc("POST /api/docker/apps/deploy", a.requireOperator(a.handleDockerAppDeploy))
+	a.mux.HandleFunc("DELETE /api/docker/apps/{key}", a.requireOperator(a.handleDockerAppRemove))
 
 	a.mux.HandleFunc("GET /api/kvm/vms", a.requireAuth(a.handleKVMList))
 	a.mux.HandleFunc("POST /api/kvm/vms", a.requireOperator(a.handleKVMCreate))

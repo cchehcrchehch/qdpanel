@@ -263,6 +263,10 @@ export const api = {
   ddnsStatus: () => http.get<any, { ip: string; error?: string }>('/ddns/status'),
 
   dockerMirrors: () => http.get<any, DockerMirrorState>('/docker/mirrors'),
+  dockerApps: () => http.get<any, { items: any[] }>('/docker/apps'),
+  dockerAppDeploy: (payload: { key: string; name: string; ports: string[] }) =>
+    http.post<any, any>('/docker/apps/deploy', payload, { timeout: 200000 }),
+  dockerAppRemove: (key: string) => http.delete<any, any>(`/docker/apps/${key}`),
   updateDockerMirrors: (payload: { mirrors: string[]; apply?: boolean }) =>
     http.put<any, DockerMirrorState>('/docker/mirrors', payload),
   lxcList: () => http.get<any, any>('/lxc/containers'),

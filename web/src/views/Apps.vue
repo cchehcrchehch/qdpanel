@@ -6,6 +6,10 @@
         <p>按需安装面板组件，未安装的模块不会影响面板运行</p>
       </div>
       <div class="head-actions">
+        <span class="qd-dim installed-count">已安装 {{ installedCount }} / {{ items.length }}</span>
+        <el-button size="small" @click="load" :loading="loadingList">
+          <el-icon><Refresh /></el-icon>
+        </el-button>
         <el-input v-model="keyword" size="small" placeholder="搜索应用" clearable style="width: 220px">
           <template #prefix><el-icon><Search /></el-icon></template>
         </el-input>
@@ -43,7 +47,7 @@
         </div>
         <div class="app-foot">
           <span class="qd-dim">需要 {{ a.requires?.length ? a.requires.join('、') : '无特殊依赖' }}</span>
-          <el-button v-if="!a.installed" type="primary" size="small" @click="install(a)">安装</el-button>
+          <el-button v-if="!a.installed" type="primary" size="small" :loading="installingKey === a.key" @click="install(a)">安装</el-button>
           <el-button v-else size="small" disabled>已就绪</el-button>
         </div>
       </div>
@@ -73,7 +77,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import {
-  Box, Coin, Files, Folder, Grid, Monitor, Platform, Search, Share, Tools, VideoCamera
+  Box, Coin, Files, Folder, Grid, Monitor, Platform, Refresh, Search, Share, Tools, VideoCamera
 } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { api, type AppItem } from '@/api'
@@ -86,6 +90,9 @@ const activeCat = ref('all')
 const taskVisible = ref(false)
 const task = ref<any>(null)
 const logEl = ref<HTMLElement>()
+const installingKey = ref('')
+const loadingList = ref(false)
+const installedCount = computed(() => items.value.filter((a) => a.installed).length)
 let timer: number | undefined
 
 const categories = [
@@ -135,17 +142,25 @@ function statusText(s: string) {
 }
 
 async function load() {
-  const res = await api.apps()
-  items.value = res.items
+  loadingList.value = true
+  try {
+    const res = await api.apps()
+    items.value = res.items
+  } finally {
+    loadingList.value = false
+  }
 }
 
 async function install(a: AppItem) {
+  installingKey.value = a.key
   try {
     const t = await api.installApp(a.key)
     task.value = t
     taskVisible.value = true
     poll(t.id)
-  } catch {}
+  } catch {
+    installingKey.value = ''
+  }
 }
 
 function poll(id: string) {
@@ -178,7 +193,12 @@ load().catch(() => {})
 <style scoped lang="scss">
 .head-actions {
   display: flex;
+  align-items: center;
   gap: 10px;
+}
+
+.installed-count {
+  font-size: 12px;
 }
 
 .cats {
@@ -251,7 +271,7 @@ load().catch(() => {})
   border-radius: 11px;
   display: grid;
   place-items: center;
-  background: rgba(255, 255, 255, 0.05);
+  background: linear-gradient(135deg, rgba(148, 163, 184, 0.18), rgba(148, 163, 184, 0.08));
   color: var(--qd-text-dim);
 
   &.on {
