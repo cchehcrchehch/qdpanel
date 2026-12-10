@@ -30,7 +30,7 @@
 
 set -eu
 
-QDP_VERSION="1.4.0"
+QDP_VERSION="1.4.1"
 REPO_SLUG="cchehcrchehch/qdpanel"
 GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
@@ -517,6 +517,13 @@ detect_ip() {
     printf '%s' "$ip_addr"
 }
 
+# 国内网络判定：国内服务器优先推荐内网/转发地址
+cn_network() {
+    isp=$(curl -s --max-time 3 http://ipinfo.io/org 2>/dev/null)
+    [ -z "$isp" ] && return 1
+    printf '%s' "$isp" | grep -Eiq 'CHINANET|unicom|telecom|mobile|China|Alibaba|Tencent|Huawei'
+}
+
 security_entry() {
     if [ -f "$DATA_DIR/state.json" ]; then
         sed -n 's/.*"security_entry": *"\([^"]*\)".*/\1/p' "$DATA_DIR/state.json" | head -1
@@ -551,8 +558,13 @@ show_panel_info() {
     suffix=""
     [ -n "$entry" ] && suffix="/$entry"
     if [ -n "$public_ip" ] && [ "$public_ip" != "-" ] && [ "$public_ip" != "$local_ip" ]; then
-        printf '  公网地址  http://%s:%s%s/\n' "$public_ip" "$PORT" "$suffix"
-        printf '  内网地址  http://%s:%s%s/\n' "$local_ip" "$PORT" "$suffix"
+        if cn_network; then
+            printf '  推荐地址  http://%s:%s%s/（内网，公网需开放端口或反代）\n' "$local_ip" "$PORT" "$suffix"
+            printf '  公网地址  http://%s:%s%s/\n' "$public_ip" "$PORT" "$suffix"
+        else
+            printf '  推荐地址  http://%s:%s%s/（公网）\n' "$public_ip" "$PORT" "$suffix"
+            printf '  内网地址  http://%s:%s%s/\n' "$local_ip" "$PORT" "$suffix"
+        fi
     else
         printf '  访问地址  http://%s:%s%s/\n' "$local_ip" "$PORT" "$suffix"
     fi
@@ -1510,8 +1522,13 @@ do_install() {
         local_ip=$(detect_ip)
         public_ip=$(public_ip_quick)
         if [ -n "$public_ip" ] && [ "$public_ip" != "-" ] && [ "$public_ip" != "$local_ip" ]; then
-            printf '  公网地址  http://%s:%s%s/\n' "$public_ip" "$PORT" "$suffix"
-            printf '  内网地址  http://%s:%s%s/\n' "$local_ip" "$PORT" "$suffix"
+            if cn_network; then
+                printf '  推荐地址  http://%s:%s%s/（内网，公网需开放端口或反代）\n' "$local_ip" "$PORT" "$suffix"
+                printf '  公网地址  http://%s:%s%s/\n' "$public_ip" "$PORT" "$suffix"
+            else
+                printf '  推荐地址  http://%s:%s%s/（公网）\n' "$public_ip" "$PORT" "$suffix"
+                printf '  内网地址  http://%s:%s%s/\n' "$local_ip" "$PORT" "$suffix"
+            fi
         else
             printf '  面板地址  http://%s:%s%s/\n' "$local_ip" "$PORT" "$suffix"
         fi
