@@ -16,7 +16,7 @@
           @pointerdown="startIconDrag($event, item.path, i)"
           @click.stop="onIconClick(item)"
         >
-          <div class="desk-tile" :style="{ background: item.color }">
+          <div class="desk-tile" :style="{ backgroundImage: item.color }">
             <el-icon :size="22"><component :is="item.icon" /></el-icon>
           </div>
           <span>{{ item.label }}</span>
@@ -709,6 +709,7 @@ onBeforeUnmount(() => {
 .wall {
   position: absolute;
   inset: 0;
+  z-index: 0;
   background: linear-gradient(160deg, #eef4ff 0%, #f7f9fd 45%, #eaf7f6 100%);
 
   .wall-glow {
@@ -770,19 +771,25 @@ onBeforeUnmount(() => {
   }
 
   span {
+    position: relative;
+    z-index: 1;
     font-size: 11.5px;
     color: #374151;
   }
 }
 
 .desk-tile {
+  position: relative;
+  z-index: 1;
   width: 50px;
   height: 50px;
   border-radius: 14px;
   display: grid;
   place-items: center;
   color: #fff;
-  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.14);
+  background-color: #3b82f6;
+  background-image: linear-gradient(135deg, #3b82f6, #22d3ee);
+  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.18), inset 0 0 0 1px rgba(255, 255, 255, 0.18);
 }
 
 .desk-files {
@@ -828,10 +835,12 @@ onBeforeUnmount(() => {
 }
 
 .desk-tile.file {
-  background: linear-gradient(135deg, #64748b, #94a3b8);
+  background-color: #64748b;
+  background-image: linear-gradient(135deg, #64748b, #94a3b8);
 
   &.dir {
-    background: linear-gradient(135deg, #f59e0b, #fbbf24);
+    background-color: #f59e0b;
+    background-image: linear-gradient(135deg, #f59e0b, #fbbf24);
   }
 }
 
@@ -874,7 +883,8 @@ onBeforeUnmount(() => {
   }
 
   .desk-icons {
-    position: static;
+    position: relative;
+    z-index: 2;
     inset: auto;
     margin: 14px 16px 0;
     display: grid;
@@ -892,7 +902,8 @@ onBeforeUnmount(() => {
   }
 
   .desk-files {
-    position: static;
+    position: relative;
+    z-index: 2;
     width: auto;
     margin: 10px 16px 90px;
     grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));

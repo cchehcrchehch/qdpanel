@@ -30,7 +30,7 @@
 
 set -eu
 
-QDP_VERSION="1.4.4"
+QDP_VERSION="1.4.5"
 REPO_SLUG="cchehcrchehch/qdpanel"
 GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
