@@ -28,5 +28,7 @@ cd "$OUT"
 tar -czf "$ROOT/qdpanel-full.tar.gz" .
 mkdir -p "$ROOT/dist"
 cp "$ROOT/qdpanel-full.tar.gz" "$ROOT/dist/"
+(cd "$ROOT/dist" && sha256sum qdpanel-full.tar.gz > SHA256SUMS)
+cat "$ROOT/dist/SHA256SUMS"
 ls -lh "$OUT/qdpanel-server" "$ROOT/qdpanel-full.tar.gz" "$ROOT/dist/qdpanel-full.tar.gz"
 echo "完成：将 qdpanel-full.tar.gz 上传到服务器，解压后执行 sh qdcop.sh install"

@@ -30,7 +30,7 @@
 
 set -eu
 
-QDP_VERSION="1.3.7"
+QDP_VERSION="1.3.8"
 REPO_SLUG="cchehcrchehch/qdpanel"
 GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
@@ -227,6 +227,25 @@ verify_payload() {
     return 0
 }
 
+verify_remote_sums() {
+    u="$1"; f="$2"
+    base="${u%/*}"
+    sums="/tmp/qd-sha256sums.$$"
+    rm -f "$sums"
+    if need_cmd curl; then
+        curl -fsSL --http1.1 --max-time 20 -o "$sums" "$base/SHA256SUMS" 2>/dev/null || return 0
+    elif need_cmd wget; then
+        wget --no-check-certificate -q -T 20 -O "$sums" "$base/SHA256SUMS" 2>/dev/null || return 0
+    else
+        return 0
+    fi
+    want=$(awk '/qdpanel-full\.tar\.gz/ {print $1; exit}' "$sums" 2>/dev/null)
+    rm -f "$sums"
+    [ -z "$want" ] && return 0
+    got=$(sha256sum "$f" 2>/dev/null | awk '{print $1}')
+    [ "$want" = "$got" ]
+}
+
 download_payload() {
     target="/tmp/qdpanel-full.tar.gz"
     urls="${QDP_MIRROR:-$GITEE_RELEASE_URL $JSDELIVR_RELEASE_URL $GCORE_RELEASE_URL $RELEASE_URL}"
@@ -242,9 +261,14 @@ download_payload() {
             return 1
         fi
         if verify_payload "$target"; then
-            ok "安装包下载完成（$(du -h "$target" 2>/dev/null | awk '{print $1}')）"
-            printf '%s' "$target"
-            return 0
+            if verify_remote_sums "$u" "$target"; then
+                ok "安装包下载完成（$(du -h "$target" 2>/dev/null | awk '{print $1}')，校验通过）"
+                printf '%s' "$target"
+                return 0
+            fi
+            warn "SHA256 校验不匹配，丢弃该源"
+            rm -f "$target"
+            continue
         fi
         warn "该源不可用（TLS 中断 / 403 / 文件不完整），尝试下一个"
     done
@@ -1148,6 +1172,7 @@ menu_install() {
         printf '  2. 仅安装前端（webdist）\n'
         printf '  3. 仅安装后端（可执行文件 + 服务）\n'
         printf '  4. 安装用户子面板（独立服务器，需主面板才能运行，不可同机）\n'
+        printf '  5. 环境预检（不安装，仅检查）\n'
         printf '  0. 返回上级\n'
         c=$(ask_value "请选择" "")
         case "$c" in
@@ -1155,6 +1180,7 @@ menu_install() {
             2) require_root; install_frontend_only; return ;;
             3) require_root; install_backend_only; return ;;
             4) install_user_panel; return ;;
+            5) require_root; preflight_check; return ;;
             0|"") return ;;
             *) warn "无效选项：$c" ;;
         esac
@@ -1365,9 +1391,57 @@ copy_script() {
 }
 
 # ---------- 主流程 ----------
+preflight_check() {
+    step "环境预检"
+    if [ "$(id -u)" -eq 0 ]; then
+        ok "root 权限"
+    else
+        warn "当前非 root，安装需要 root 权限"
+    fi
+
+    printf '  系统      %s\n' "$(os_release_name)"
+    printf '  架构      %s\n' "$(uname -m 2>/dev/null || echo -)"
+    printf '  内核      %s\n' "$(uname -r 2>/dev/null || echo -)"
+
+    pm=$(detect_pm)
+    case "$pm" in
+        apt|dnf|yum|apk|pacman|zypper) ok "包管理器 $pm" ;;
+        *) warn "未识别包管理器，组件安装可能失败" ;;
+    esac
+
+    if [ -d /run/systemd/system ]; then
+        ok "初始化系统 systemd"
+    elif command -v rc-update >/dev/null 2>&1; then
+        ok "初始化系统 OpenRC"
+    else
+        warn "未检测到 systemd/OpenRC，将以 nohup 方式后台运行"
+    fi
+
+    avail_kb=$(df -Pk / 2>/dev/null | awk 'NR==2 {print $4}')
+    if [ -n "$avail_kb" ] && [ "$avail_kb" -lt 1048576 ]; then
+        warn "根分区可用空间不足 1GB（$(df -h / 2>/dev/null | awk 'NR==2 {print $4}')）"
+    else
+        ok "磁盘可用 $(df -h / 2>/dev/null | awk 'NR==2 {print $4}')"
+    fi
+
+    mem_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo 2>/dev/null)
+    if [ -n "$mem_kb" ] && [ "$mem_kb" -lt 262144 ]; then
+        warn "物理内存低于 256MB，建议至少 512MB"
+    else
+        ok "内存 $(mem_summary)"
+    fi
+
+    if need_cmd ss && ss -lnt 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${PORT}$"; then
+        warn "端口 $PORT 已被占用，可用 QDP_PORT 指定其他端口"
+    else
+        ok "端口 $PORT 可用"
+    fi
+}
+
 do_install() {
     require_root
     log "QdPanel $QDP_VERSION 安装向导（端口 $PORT，目录 $INSTALL_DIR）"
+    preflight_check
     update_index
     install_base_tools
     choose_components
