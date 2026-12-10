@@ -50,7 +50,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
-  Box, Compass, Connection, Cpu, DataBoard, Folder, Grid, Link, Lock, MagicStick, Monitor,
+  Box, Compass, Connection, Cpu, DataBoard, Document, Folder, Grid, Link, Lock, MagicStick, Monitor,
   Odometer, Platform, Setting, Trophy, UserFilled
 } from '@element-plus/icons-vue'
 import { api } from '@/api'
@@ -109,6 +109,7 @@ const menu = computed(() => {
       items: [
         { path: '/terminal', label: '终端', icon: Platform },
         { path: '/security', label: '安全', icon: Lock },
+        { path: '/audit', label: '活动记录', icon: Document },
         { path: '/accounts', label: '云服务管理', icon: UserFilled }
       ]
     },
@@ -135,7 +136,7 @@ const menu = computed(() => {
         if (item.path === '/cluster-monitor') return !isUserPanel && role.value === 'admin' && app.proMode
         if (item.path === '/accounts') return !isUserPanel && role.value === 'admin' && !!(app.settings && app.settings.portal_enabled)
         if (role.value === 'user') {
-          return ['/settings', '/security', '/guide', '/accounts'].indexOf(item.path) === -1
+          return ['/settings', '/security', '/guide', '/accounts', '/audit'].indexOf(item.path) === -1
         }
         return true
       })

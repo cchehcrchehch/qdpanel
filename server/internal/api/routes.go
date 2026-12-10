@@ -83,6 +83,7 @@ func (a *App) routes() {
 	a.mux.HandleFunc("POST /api/nodes/{id}/probe", a.requireOperator(a.handleProbeNode))
 
 	a.mux.HandleFunc("GET /api/settings", a.requireAuth(a.handleGetSettings))
+	a.mux.HandleFunc("GET /api/audit", a.requireAdmin(a.handleAudit))
 	a.mux.HandleFunc("PUT /api/settings", a.requireAdmin(a.handleUpdateSettings))
 	a.mux.HandleFunc("GET /api/users", a.requireAdmin(a.handleUsers))
 	a.mux.HandleFunc("POST /api/users", a.requireAdmin(a.handleCreateUser))

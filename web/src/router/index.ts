@@ -25,6 +25,7 @@ const routes = [
       { path: 'terminal', name: 'terminal', component: () => import('@/views/Terminal.vue'), meta: { title: '终端' } },
       { path: 'accounts', name: 'accounts', component: () => import('@/views/Accounts.vue'), meta: { title: '云服务管理', adminOnly: true } },
       { path: 'security', name: 'security', component: () => import('@/views/Security.vue'), meta: { title: '安全', adminOnly: true } },
+      { path: 'audit', name: 'audit', component: () => import('@/views/Audit.vue'), meta: { title: '活动记录', adminOnly: true } },
       { path: 'settings', name: 'settings', component: () => import('@/views/Settings.vue'), meta: { title: '设置', adminOnly: true } },
       { path: 'guide', name: 'guide', component: () => import('@/views/Guide.vue'), meta: { title: '新手引导' } },
       { path: 'profile', name: 'profile', component: () => import('@/views/Profile.vue'), meta: { title: '个人中心' } },

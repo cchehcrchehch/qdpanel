@@ -14,13 +14,14 @@ import (
 
 	"qdpanel/internal/ai"
 	"qdpanel/internal/appstore"
+	"qdpanel/internal/audit"
 	"qdpanel/internal/capability"
 	"qdpanel/internal/config"
 	"qdpanel/internal/kvstore"
 	"qdpanel/internal/sysinfo"
 )
 
-const Version = "1.3.9"
+const Version = "1.4.0"
 
 type App struct {
 	store      *kvstore.Store
@@ -28,6 +29,7 @@ type App struct {
 	caps       *capability.Detector
 	mon        *sysinfo.Collector
 	history    *sysinfo.History
+	audit      *audit.Log
 	appMgr     *appstore.Manager
 	aiAgent    *ai.Agent
 	aiSessions *ai.SessionStore
@@ -51,6 +53,7 @@ func New(store *kvstore.Store, cfg *config.Config, caps *capability.Detector, mo
 	a.aiAgent = ai.New(store, mon, caps)
 	a.history = sysinfo.NewHistory(cfg.DataDir, mon)
 	a.history.Start(time.Minute)
+	a.audit = audit.New(cfg.DataDir, 500)
 	a.routes()
 	return a
 }
@@ -84,6 +87,50 @@ func userModeAllowed(method, path string) bool {
 }
 
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !a.shouldAudit(r) {
+		a.serve(w, r)
+		return
+	}
+	sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+	a.serve(sw, r)
+	a.audit.Add(audit.Entry{
+		User:   r.Header.Get("X-Qd-User"),
+		Method: r.Method,
+		Path:   r.URL.Path,
+		Status: sw.status,
+		IP:     clientIP(r),
+	})
+}
+
+// shouldAudit 仅记录写操作接口
+func (a *App) shouldAudit(r *http.Request) bool {
+	if !strings.HasPrefix(r.URL.Path, "/api/") {
+		return false
+	}
+	switch r.Method {
+	case http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch:
+		return true
+	}
+	return false
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusWriter) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+func (s *statusWriter) Flush() {
+	if f, ok := s.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (a *App) serve(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/healthz" {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"status":"ok"}`)

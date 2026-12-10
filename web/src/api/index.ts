@@ -312,6 +312,7 @@ export const api = {
   filesList: (path: string) => http.get<any, any>('/files/list', { params: { path } }),
   filesMkdir: (path: string) => http.post<any, any>('/files/mkdir', { path }),
   filesTouch: (path: string) => http.post<any, any>('/files/touch', { path }),
+  audit: (limit = 200) => http.get<any, { items: any[] }>('/audit', { params: { limit } }),
   filesRename: (path: string, newName: string) => http.post<any, any>('/files/rename', { path, new_name: newName }),
   filesDelete: (path: string) => http.delete<any, any>('/files', { params: { path } }),
   filesUpload: (dir: string, file: File) => {
