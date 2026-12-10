@@ -6,7 +6,7 @@
         <div class="wall-glow b"></div>
       </div>
 
-      <div class="desk-icons">
+      <div class="desk-icons" :style="{ minHeight: deskIconsHeight + 'px' }">
         <div
           v-for="(item, i) in apps"
           :key="item.path"
@@ -24,7 +24,7 @@
       </div>
 
       <div class="desk-files">
-        <div v-for="f in deskFiles" :key="f.path" class="desk-icon" @click.stop="openDeskFile(f)">
+        <div v-for="f in deskFiles" :key="f.path" class="desk-file" @click.stop="openDeskFile(f)">
           <div class="desk-tile file" :class="{ dir: f.is_dir }">
             <el-icon :size="22"><Folder v-if="f.is_dir" /><Document v-else /></el-icon>
           </div>
@@ -245,6 +245,13 @@ const clock = reactive({ text: '' })
 const ICON_COL_W = 94
 const ICON_ROW_H = 102
 const ICON_COLS = 6
+const iconCols = ref(6)
+const deskIconsHeight = computed(() => Math.ceil(apps.value.length / iconCols.value) * 102 + 8)
+
+function computeCols() {
+  const w = window.innerWidth
+  iconCols.value = w < 420 ? 3 : w < 640 ? 4 : w < 900 ? 5 : 6
+}
 const ICON_KEY = 'qd_desk_icon_pos'
 const DESK_DIR = '/root/Desktop'
 const deskFiles = ref<any[]>([])
@@ -311,8 +318,8 @@ function winStyle(w: Win) {
 
 function posOf(path: string, index: number) {
   if (iconPos[path]) return iconPos[path]
-  const col = Math.floor(index / ICON_COLS)
-  const row = index % ICON_COLS
+  const col = Math.floor(index / iconCols.value)
+  const row = index % iconCols.value
   return { x: col * ICON_COL_W, y: row * ICON_ROW_H }
 }
 
@@ -361,7 +368,7 @@ function endIconDrag() {
   if (iconDrag?.moved) {
     const pos = iconPos[iconDrag.path]
     if (pos) {
-      const col = Math.max(0, Math.min(ICON_COLS - 1, Math.round(pos.x / ICON_COL_W)))
+      const col = Math.max(0, Math.min(iconCols.value - 1, Math.round(pos.x / ICON_COL_W)))
       const row = Math.max(0, Math.round(pos.y / ICON_ROW_H))
       iconPos[iconDrag.path] = nearestFreeCell(col, row, iconDrag.path)
     }
@@ -393,7 +400,7 @@ function nearestFreeCell(col: number, row: number, exclude: string) {
         if (Math.abs(dc) !== radius && Math.abs(dr) !== radius) continue
         const c = col + dc
         const r = row + dr
-        if (c < 0 || c >= ICON_COLS || r < 0 || r > maxRow) continue
+        if (c < 0 || c >= iconCols.value || r < 0 || r > maxRow) continue
         if (!cellTaken(c, r, exclude)) return { x: c * ICON_COL_W, y: r * ICON_ROW_H }
       }
     }
@@ -657,6 +664,8 @@ function toClassic() {
 
 onMounted(async () => {
   if (!app.loaded) await app.load().catch(() => {})
+  computeCols()
+  window.addEventListener('resize', computeCols)
   loadIconPos()
   loadDeskFiles()
   tickClock()
@@ -675,6 +684,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('resize', computeCols)
   if (clockTimer) window.clearInterval(clockTimer)
   if (monTimer) window.clearInterval(monTimer)
   if (widgetTimer) window.clearInterval(widgetTimer)
@@ -791,6 +801,32 @@ onBeforeUnmount(() => {
   }
 }
 
+.desk-file {
+  width: 84px;
+  height: 88px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 2px;
+  border-radius: 12px;
+  cursor: pointer;
+  user-select: none;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.7);
+  }
+
+  span {
+    font-size: 11px;
+    color: #374151;
+    max-width: 80px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 .desk-tile.file {
   background: linear-gradient(135deg, #64748b, #94a3b8);
 
@@ -832,10 +868,22 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 1100px) {
+  .desktop {
+    overflow-y: auto;
+    padding-bottom: 76px;
+  }
+
   .desk-files {
-    left: 22px;
-    top: 320px;
-    width: 420px;
+    position: static;
+    width: auto;
+    margin: 8px 22px 90px;
+    grid-template-columns: repeat(auto-fill, 76px);
+    grid-auto-rows: 82px;
+    max-height: none;
+  }
+
+  .status-widget {
+    display: none;
   }
 }
 
