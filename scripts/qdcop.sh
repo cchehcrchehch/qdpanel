@@ -30,7 +30,7 @@
 
 set -eu
 
-QDP_VERSION="1.4.8"
+QDP_VERSION="1.4.9"
 REPO_SLUG="cchehcrchehch/qdpanel"
 GITEE_SLUG="Sddccce/qdpanel"
 RAW_URL="https://raw.githubusercontent.com/$REPO_SLUG/main/scripts/qdcop.sh"
@@ -419,13 +419,65 @@ setup_service() {
     step "4/7 配置服务托管（首次启动自动创建后端管理器）"
     if [ -d /run/systemd/system ]; then
         write_systemd
-        ok "已写入 systemd 服务 $SERVICE_NAME.service"
+        ok "已写入 systemd 服务 $SERVICE_NAME.service（已设置开机自启）"
     elif [ -x /sbin/openrc-run ]; then
         write_openrc
         ok "已写入 OpenRC 服务 /etc/init.d/$SERVICE_NAME"
     else
-        warn "未检测到 systemd / OpenRC，使用 nohup 后台运行"
+        warn "未检测到 systemd / OpenRC，使用 nohup 后台运行（不支持开机自启）"
     fi
+}
+
+# 设置或取消面板开机自启
+set_autostart() {
+    action="${1:-on}"
+    require_root
+    if [ -d /run/systemd/system ]; then
+        if [ "$action" = "off" ]; then
+            systemctl disable "$SERVICE_NAME" >/dev/null 2>&1 && ok "已取消开机自启（systemd）" || warn "取消失败"
+        else
+            systemctl enable "$SERVICE_NAME" >/dev/null 2>&1 && ok "已设置开机自启（systemd）" || warn "设置失败，请确认已安装面板服务"
+        fi
+    elif command -v rc-update >/dev/null 2>&1; then
+        if [ "$action" = "off" ]; then
+            rc-update del "$SERVICE_NAME" default >/dev/null 2>&1 && ok "已取消开机自启（OpenRC）" || warn "取消失败"
+        else
+            rc-update add "$SERVICE_NAME" default >/dev/null 2>&1 && ok "已设置开机自启（OpenRC）" || warn "设置失败，请确认已安装面板服务"
+        fi
+    else
+        warn "当前系统没有 systemd / OpenRC，面板以 nohup 运行，无法设置开机自启"
+        return 1
+    fi
+    if [ -f "/etc/systemd/system/${SERVICE_NAME}-user.service" ]; then
+        if [ "$action" = "off" ]; then
+            systemctl disable "${SERVICE_NAME}-user" >/dev/null 2>&1 || true
+        else
+            systemctl enable "${SERVICE_NAME}-user" >/dev/null 2>&1 || true
+        fi
+    fi
+}
+
+menu_autostart() {
+    while :; do
+        step "设置开机自启"
+        if [ -d /run/systemd/system ]; then
+            state=$(systemctl is-enabled "$SERVICE_NAME" 2>/dev/null || echo "unknown")
+            printf '  当前状态  %s（systemd）\n' "$state"
+        elif command -v rc-update >/dev/null 2>&1; then
+            printf '  当前状态  %s（OpenRC）\n' "$(rc-update show default 2>/dev/null | grep -q "$SERVICE_NAME" && echo enabled || echo disabled)"
+        else
+            warn "当前系统没有 systemd / OpenRC，无法设置开机自启"
+            return 0
+        fi
+        printf '  1. 开启开机自启   2. 关闭开机自启   0. 返回\n'
+        c=$(ask_value "请选择" "")
+        case "$c" in
+            1) set_autostart on ;;
+            2) set_autostart off ;;
+            0|"") return ;;
+            *) warn "无效选项：$c" ;;
+        esac
+    done
 }
 
 service_start() {
@@ -1167,6 +1219,7 @@ main_menu() {
         printf '  5.    生成本机接入凭据\n'
         printf '  6.    卸载 QdPanel 面板\n'
         printf '  7.    更新面板（含备份与失败回滚）\n'
+        printf '  8.    设置开机自启（开/关）\n'
         printf '%s----------------------------------------%s\n' "$c_info" "$c_off"
         printf '  0.0   更新脚本\n'
         printf '  0.    退出脚本\n'
@@ -1180,6 +1233,7 @@ main_menu() {
             5) gen_cluster_credential ;;
             6) do_uninstall ;;
             7) require_root; do_update ;;
+            8) menu_autostart ;;
             0.0) self_update ;;
             0|"") log "退出脚本"; break ;;
             *) warn "无效选项：$choice" ;;

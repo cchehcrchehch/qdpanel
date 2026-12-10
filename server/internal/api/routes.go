@@ -14,6 +14,8 @@ func (a *App) routes() {
 	a.mux.HandleFunc("GET /api/system/info", a.requireAuth(a.handleSystemInfo))
 	a.mux.HandleFunc("GET /api/system/update", a.requireAuth(a.handleCheckUpdate))
 	a.mux.HandleFunc("GET /api/system/history", a.requireAuth(a.handleHistory))
+	a.mux.HandleFunc("GET /api/system/autostart", a.requireAuth(a.handleAutostartGet))
+	a.mux.HandleFunc("POST /api/system/autostart", a.requireAdmin(a.handleAutostartSet))
 
 	a.mux.HandleFunc("GET /api/docker/summary", a.requireAuth(a.handleDockerSummary))
 	a.mux.HandleFunc("GET /api/docker/containers", a.requireAuth(a.handleDockerContainers))

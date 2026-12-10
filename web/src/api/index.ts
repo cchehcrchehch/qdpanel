@@ -215,6 +215,8 @@ export const api = {
 
   overview: () => http.get<any, Overview>('/system/overview'),
   history: (range: string) => http.get<any, { range: string; points: any[] }>('/system/history', { params: { range } }),
+  autostart: () => http.get<any, { supported: boolean; enabled: boolean; state: string }>('/system/autostart'),
+  setAutostart: (enabled: boolean) => http.post<any, any>('/system/autostart', { enabled }),
   capabilities: () => http.get<any, { features: Feature[]; virtualized: boolean }>('/system/capabilities'),
   systemInfo: () => http.get<any, any>('/system/info'),
   checkUpdate: () => http.get<any, { current: string; latest: string; has_update: boolean; notes: string; url: string; source: string; published_at: string }>('/system/update'),

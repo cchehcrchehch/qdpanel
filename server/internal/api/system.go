@@ -4,11 +4,59 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	"qdpanel/internal/auth"
 	"qdpanel/internal/kvstore"
+	"qdpanel/internal/procutil"
 )
+
+const panelServiceName = "qdpanel"
+
+func systemdAvailable() bool {
+	_, err := os.Stat("/run/systemd/system")
+	return err == nil
+}
+
+// handleAutostartGet 返回开机自启状态
+func (a *App) handleAutostartGet(w http.ResponseWriter, r *http.Request) {
+	supported := systemdAvailable()
+	enabled := false
+	state := "unknown"
+	if supported {
+		out, err := procutil.Run(5*time.Second, "systemctl", "is-enabled", panelServiceName)
+		state = strings.TrimSpace(out)
+		enabled = err == nil && state == "enabled"
+	}
+	ok(w, map[string]any{"supported": supported, "enabled": enabled, "state": state})
+}
+
+// handleAutostartSet 开启/关闭开机自启
+func (a *App) handleAutostartSet(w http.ResponseWriter, r *http.Request) {
+	if !systemdAvailable() {
+		fail(w, http.StatusBadRequest, "当前系统使用非 systemd 托管，请在服务器上执行脚本菜单 8")
+		return
+	}
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	cmd := "enable"
+	if !req.Enabled {
+		cmd = "disable"
+	}
+	out, err := procutil.Run(15*time.Second, "systemctl", cmd, panelServiceName)
+	if err != nil {
+		fail(w, http.StatusBadGateway, "设置失败："+strings.TrimSpace(out))
+		return
+	}
+	ok(w, map[string]any{"enabled": req.Enabled})
+}
 
 func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 	ok(w, a.mon.Collect())

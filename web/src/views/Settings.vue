@@ -130,6 +130,12 @@
               <el-switch v-model="form.pro_mode" />
               <span class="hint">开启后显示集群管理菜单</span>
             </el-form-item>
+            <el-form-item label="开机自启">
+              <el-switch v-model="autostart" :disabled="!autostartSupported" @change="toggleAutostart" />
+              <span class="hint">
+                {{ autostartSupported ? (autostart ? '已启用，服务器重启后自动拉起面板' : '未启用') : '非 systemd 托管，请用脚本菜单 8 设置' }}
+              </span>
+            </el-form-item>
             <el-form-item v-if="showPortalSwitch" label="公有云模式">
               <el-switch v-model="form.portal_enabled" :disabled="!form.security_entry" />
               <span class="hint">
@@ -317,11 +323,33 @@ function resetMirrors() {
 }
 const pwd = reactive({ old: '', new1: '', new2: '' })
 
+const autostart = ref(false)
+const autostartSupported = ref(false)
+
+async function loadAutostart() {
+  try {
+    const res = await api.autostart()
+    autostart.value = res.enabled
+    autostartSupported.value = res.supported
+  } catch {}
+}
+
+async function toggleAutostart(val: boolean) {
+  try {
+    await api.setAutostart(val)
+    ElMessage.success(val ? '已开启开机自启' : '已关闭开机自启')
+  } catch (e: any) {
+    ElMessage.error(e?.message || '设置失败')
+    await loadAutostart()
+  }
+}
+
 async function load() {
   const st = await api.settings()
   Object.assign(form, st)
   await loadMirrors().catch(() => {})
   await loadAdmins()
+  await loadAutostart()
 }
 
 function onThemeChange(theme: 'dark' | 'light') {
