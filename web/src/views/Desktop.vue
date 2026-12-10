@@ -250,7 +250,7 @@ const deskIconsHeight = computed(() => Math.ceil(apps.value.length / iconCols.va
 
 function computeCols() {
   const w = window.innerWidth
-  iconCols.value = w < 420 ? 3 : w < 640 ? 4 : w < 900 ? 5 : 6
+  iconCols.value = w < 480 ? 3 : w < 640 ? 4 : w < 900 ? 5 : 6
 }
 const ICON_KEY = 'qd_desk_icon_pos'
 const DESK_DIR = '/root/Desktop'
@@ -870,14 +870,32 @@ onBeforeUnmount(() => {
 @media (max-width: 1100px) {
   .desktop {
     overflow-y: auto;
-    padding-bottom: 76px;
+    padding: 0 0 76px;
+  }
+
+  .desk-icons {
+    position: static;
+    inset: auto;
+    margin: 14px 16px 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+    grid-auto-rows: 92px;
+    gap: 10px 8px;
+    min-height: 0 !important;
+  }
+
+  .desk-icon {
+    position: static !important;
+    width: auto;
+    height: auto;
+    min-width: 0;
   }
 
   .desk-files {
     position: static;
     width: auto;
-    margin: 8px 22px 90px;
-    grid-template-columns: repeat(auto-fill, 76px);
+    margin: 10px 16px 90px;
+    grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
     grid-auto-rows: 82px;
     max-height: none;
   }
